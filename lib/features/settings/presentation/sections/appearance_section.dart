@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -26,12 +28,23 @@ class AppearanceSection extends StatelessWidget {
 
   static const _cursorStyles = ["Block", "Bar", "Underline"];
 
+  static const _zoomOptions = [
+    (0.8, "80%"),
+    (0.9, "90%"),
+    (1.0, "100%"),
+    (1.1, "110%"),
+    (1.25, "125%"),
+    (1.5, "150%"),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsCubit>().state.settings;
     final cubit = context.read<SettingsCubit>();
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // Mouse-only behaviours have no place on a touch device.
+    final hasMouse = !Platform.isAndroid && !Platform.isIOS;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -40,6 +53,23 @@ class AppearanceSection extends StatelessWidget {
         ThemePreviewCards(
           value: settings.themeMode,
           onChanged: cubit.updateThemeMode,
+        ),
+        const SizedBox(height: 36),
+        const SettingsLabel("Interface"),
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              title: "Zoom",
+              subtitle: "Scale the app text size.",
+              control: SettingsDropdown<double>(
+                value: _zoomOptions.any((o) => o.$1 == settings.uiScale)
+                    ? settings.uiScale
+                    : 1.0,
+                options: _zoomOptions,
+                onChanged: cubit.updateUiScale,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 36),
         const SettingsLabel("Preview"),
@@ -188,26 +218,28 @@ class AppearanceSection extends StatelessWidget {
                 onChanged: cubit.updateCloseSessionOnBack,
               ),
             ),
-            const SettingsDivider(),
-            SettingsRow(
-              title: "Copy on select",
-              subtitle: "Copy selected text to the clipboard automatically.",
-              keepInline: true,
-              control: Switch(
-                value: settings.copyOnSelect,
-                onChanged: cubit.updateCopyOnSelect,
+            if (hasMouse) ...[
+              const SettingsDivider(),
+              SettingsRow(
+                title: "Copy on select",
+                subtitle: "Copy selected text to the clipboard automatically.",
+                keepInline: true,
+                control: Switch(
+                  value: settings.copyOnSelect,
+                  onChanged: cubit.updateCopyOnSelect,
+                ),
               ),
-            ),
-            const SettingsDivider(),
-            SettingsRow(
-              title: "Paste on right-click",
-              subtitle: "Right-click pastes instead of opening the menu.",
-              keepInline: true,
-              control: Switch(
-                value: settings.pasteOnRightClick,
-                onChanged: cubit.updatePasteOnRightClick,
+              const SettingsDivider(),
+              SettingsRow(
+                title: "Paste on right-click",
+                subtitle: "Right-click pastes instead of opening the menu.",
+                keepInline: true,
+                control: Switch(
+                  value: settings.pasteOnRightClick,
+                  onChanged: cubit.updatePasteOnRightClick,
+                ),
               ),
-            ),
+            ],
             const SettingsDivider(),
             SettingsRow(
               title: "Reduce motion",

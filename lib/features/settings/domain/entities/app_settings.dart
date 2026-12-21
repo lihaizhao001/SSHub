@@ -26,6 +26,9 @@ class AppSettings extends Equatable {
   // Cut in-app animations for users who prefer less movement.
   final bool reduceMotion;
 
+  // App-wide text scale, where 1.0 is 100%.
+  final double uiScale;
+
   // Leaving a terminal disconnects it instead of keeping the tab open.
   final bool closeSessionOnBack;
 
@@ -76,6 +79,7 @@ class AppSettings extends Equatable {
     this.copyOnSelect = false,
     this.pasteOnRightClick = false,
     this.reduceMotion = false,
+    this.uiScale = 1.0,
     this.closeSessionOnBack = true,
     this.appLockEnabled = false,
     this.lockPasswordReveal = false,
@@ -106,6 +110,7 @@ class AppSettings extends Equatable {
     bool? copyOnSelect,
     bool? pasteOnRightClick,
     bool? reduceMotion,
+    double? uiScale,
     bool? closeSessionOnBack,
     bool? appLockEnabled,
     bool? lockPasswordReveal,
@@ -136,6 +141,7 @@ class AppSettings extends Equatable {
     copyOnSelect: copyOnSelect ?? this.copyOnSelect,
     pasteOnRightClick: pasteOnRightClick ?? this.pasteOnRightClick,
     reduceMotion: reduceMotion ?? this.reduceMotion,
+    uiScale: uiScale ?? this.uiScale,
     closeSessionOnBack: closeSessionOnBack ?? this.closeSessionOnBack,
     appLockEnabled: appLockEnabled ?? this.appLockEnabled,
     lockPasswordReveal: lockPasswordReveal ?? this.lockPasswordReveal,
@@ -169,6 +175,7 @@ class AppSettings extends Equatable {
     copyOnSelect,
     pasteOnRightClick,
     reduceMotion,
+    uiScale,
     closeSessionOnBack,
     appLockEnabled,
     lockPasswordReveal,

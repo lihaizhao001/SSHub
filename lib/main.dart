@@ -44,8 +44,25 @@ class MyApp extends StatelessWidget {
             themeMode: themeMode,
             onGenerateRoute: AppRouter.onGenerateRoute,
             initialRoute: SplashPage.route,
-            builder: (context, child) =>
-                AppLockGate(child: child ?? const SizedBox.shrink()),
+            builder: (context, child) {
+              final content = AppLockGate(
+                child: child ?? const SizedBox.shrink(),
+              );
+              return BlocSelector<SettingsCubit, SettingsState, double>(
+                selector: (state) => state.settings.uiScale,
+                builder: (context, uiScale) {
+                  final mq = MediaQuery.of(context);
+                  return MediaQuery(
+                    data: mq.copyWith(
+                      textScaler: TextScaler.linear(
+                        mq.textScaler.scale(1) * uiScale,
+                      ),
+                    ),
+                    child: content,
+                  );
+                },
+              );
+            },
           );
         },
       ),

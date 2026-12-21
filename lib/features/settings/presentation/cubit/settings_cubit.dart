@@ -68,6 +68,9 @@ class SettingsCubit extends Cubit<SettingsState> {
   void updateReduceMotion(bool enabled) =>
       _update(state.settings.copyWith(reduceMotion: enabled));
 
+  void updateUiScale(double scale) =>
+      _update(state.settings.copyWith(uiScale: scale));
+
   void updateCloseSessionOnBack(bool enabled) =>
       _update(state.settings.copyWith(closeSessionOnBack: enabled));
 
