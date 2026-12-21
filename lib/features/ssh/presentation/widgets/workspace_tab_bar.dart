@@ -5,13 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sshub/core/theme/app_theme.dart';
 import 'package:sshub/core/theme/server_colors.dart';
 import 'package:sshub/core/widgets/app_menu.dart';
-import 'package:sshub/features/sftp/presentation/cubit/file_viewer_cubit.dart';
-import 'package:sshub/features/sftp/presentation/cubit/sftp_cubit.dart';
-import 'package:sshub/features/sftp/presentation/widgets/sftp_status.dart';
-import 'package:sshub/features/ssh/presentation/cubit/terminal_cubit.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_session.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_sessions_cubit.dart';
-import 'package:sshub/features/ssh/presentation/widgets/status_dot.dart';
 
 class WorkspaceTabBar extends StatelessWidget {
   final VoidCallback onNewTab;
@@ -28,21 +23,21 @@ class WorkspaceTabBar extends StatelessWidget {
         final sessions = context.read<WorkspaceSessionsCubit>();
         return Container(
           height: height,
+          width: double.infinity,
           decoration: BoxDecoration(
             border: Border(
               top: BorderSide(color: scheme.outlineVariant),
               bottom: BorderSide(color: scheme.outlineVariant),
             ),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  itemCount: state.sessions.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, index) => _Tab(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                for (var index = 0; index < state.sessions.length; index++) ...[
+                  if (index > 0) const SizedBox(width: 6),
+                  _Tab(
                     session: state.sessions[index],
                     index: index,
                     selected: index == state.activeIndex,
@@ -50,17 +45,17 @@ class WorkspaceTabBar extends StatelessWidget {
                     onClose: () =>
                         _closeTab(context, sessions, state.sessions[index]),
                   ),
+                ],
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: sessions.isFull
+                      ? "Tab limit reached"
+                      : "New session (Ctrl+Shift+T)",
+                  icon: const Icon(LucideIcons.plus, size: 20),
+                  onPressed: sessions.isFull ? null : onNewTab,
                 ),
-              ),
-              IconButton(
-                tooltip: sessions.isFull
-                    ? "Tab limit reached"
-                    : "New session (Ctrl+Shift+T)",
-                icon: const Icon(LucideIcons.plus, size: 20),
-                onPressed: sessions.isFull ? null : onNewTab,
-              ),
-              const SizedBox(width: 4),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -85,62 +80,26 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Each tab tracks its own session's status through the matching cubit.
-    return switch (session) {
-      TerminalWorkspaceSession(:final cubit) =>
-        BlocBuilder<TerminalCubit, TerminalState>(
-          bloc: cubit,
-          builder: (context, state) {
-            final (color, label) = terminalStatusOf(context, state);
-            return _TabChrome(
-              session: session,
-              index: index,
-              selected: selected,
-              typeIcon: LucideIcons.terminal,
-              statusColor: color,
-              statusLabel: label,
-              label: session.server.label,
-              onTap: onTap,
-              onClose: onClose,
-            );
-          },
-        ),
-      FileWorkspaceSession(:final cubit) => BlocBuilder<SftpCubit, SftpState>(
-        bloc: cubit,
-        builder: (context, state) {
-          final (color, label) = sftpStatusOf(context, state);
-          return _TabChrome(
-            session: session,
-            index: index,
-            selected: selected,
-            typeIcon: LucideIcons.folder,
-            statusColor: color,
-            statusLabel: label,
-            label: session.server.label,
-            onTap: onTap,
-            onClose: onClose,
-          );
-        },
+    final (IconData, String) kind = switch (session) {
+      TerminalWorkspaceSession() => (
+        LucideIcons.terminal,
+        session.server.label,
       ),
-      FileViewerWorkspaceSession(:final cubit, :final file) =>
-        BlocBuilder<FileViewerCubit, FileViewerState>(
-          bloc: cubit,
-          builder: (context, state) {
-            final scheme = Theme.of(context).colorScheme;
-            return _TabChrome(
-              session: session,
-              index: index,
-              selected: selected,
-              typeIcon: LucideIcons.fileText,
-              statusColor: state.dirty ? scheme.tertiary : scheme.primary,
-              statusLabel: state.dirty ? "Unsaved changes" : "Open file",
-              label: file.name,
-              onTap: onTap,
-              onClose: onClose,
-            );
-          },
-        ),
+      FileWorkspaceSession() => (LucideIcons.folder, session.server.label),
+      FileViewerWorkspaceSession(:final file) => (
+        LucideIcons.fileText,
+        file.name,
+      ),
     };
+    return _TabChrome(
+      session: session,
+      index: index,
+      selected: selected,
+      typeIcon: kind.$1,
+      label: kind.$2,
+      onTap: onTap,
+      onClose: onClose,
+    );
   }
 }
 
@@ -201,8 +160,6 @@ class _TabChrome extends StatelessWidget {
   final int index;
   final bool selected;
   final IconData typeIcon;
-  final Color statusColor;
-  final String statusLabel;
   final String label;
   final VoidCallback onTap;
   final VoidCallback onClose;
@@ -212,8 +169,6 @@ class _TabChrome extends StatelessWidget {
     required this.index,
     required this.selected,
     required this.typeIcon,
-    required this.statusColor,
-    required this.statusLabel,
     required this.label,
     required this.onTap,
     required this.onClose,
@@ -258,6 +213,20 @@ class _TabChrome extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final accent = ServerColors.resolve(session.server.colorValue, scheme);
+    final sessions = context.read<WorkspaceSessionsCubit>();
+    final switcher = switch (session) {
+      TerminalWorkspaceSession() => (
+        icon: LucideIcons.folder,
+        tip: "Browse files",
+        run: () => sessions.openFiles(session.server),
+      ),
+      FileWorkspaceSession() => (
+        icon: LucideIcons.terminal,
+        tip: "Open terminal",
+        run: () => sessions.openTerminal(session.server),
+      ),
+      FileViewerWorkspaceSession() => null,
+    };
 
     return Center(
       child: GestureDetector(
@@ -283,18 +252,6 @@ class _TabChrome extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Tooltip(
-                    message: statusLabel,
-                    child: Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: statusColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   Icon(typeIcon, size: 13, color: scheme.onSurfaceVariant),
                   const SizedBox(width: 6),
                   ConstrainedBox(
@@ -314,6 +271,26 @@ class _TabChrome extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 2),
+                  if (switcher != null) ...[
+                    IconButton(
+                      tooltip: switcher.tip,
+                      icon: Icon(switcher.icon, size: 14),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      color: scheme.onSurfaceVariant,
+                      onPressed: switcher.run,
+                    ),
+                    VerticalDivider(
+                      width: 11,
+                      indent: 9,
+                      endIndent: 9,
+                      color: scheme.outlineVariant,
+                    ),
+                  ],
                   IconButton(
                     tooltip: "Close (Ctrl+Shift+W)",
                     icon: const Icon(LucideIcons.x, size: 14),

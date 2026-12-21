@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:sshub/core/responsive/responsive.dart';
 import 'package:sshub/core/theme/app_theme.dart';
 import 'package:sshub/core/widgets/app_snack_bar.dart';
 import 'package:sshub/core/widgets/context_menu_area.dart';
@@ -130,33 +131,43 @@ class _SnippetsPageState extends State<SnippetsPage> {
         icon: const Icon(LucideIcons.plus),
         label: const Text("New Snippet"),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: AppTheme.maxContentWidth),
-          child: BlocConsumer<SnippetListBloc, SnippetListState>(
-            listenWhen: (_, current) => current.errorMessage != null,
-            listener: (context, state) =>
-                showAppSnackBar(context, state.errorMessage!, success: false),
-            builder: (context, state) {
-              if (state.status == SnippetListStatus.failure) {
-                return const _LoadFailed();
-              }
-              if (state.snippets.isEmpty) {
-                return _EmptyState(onAdd: _add);
-              }
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: _SearchField(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _query = v),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTheme.maxContentWidth,
+            ),
+            child: BlocConsumer<SnippetListBloc, SnippetListState>(
+              listenWhen: (_, current) => current.errorMessage != null,
+              listener: (context, state) =>
+                  showAppSnackBar(context, state.errorMessage!, success: false),
+              builder: (context, state) {
+                if (state.status == SnippetListStatus.failure) {
+                  return const _LoadFailed();
+                }
+                if (state.snippets.isEmpty) {
+                  return _EmptyState(onAdd: _add);
+                }
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: _SearchField(
+                        controller: _searchController,
+                        onChanged: (v) => setState(() => _query = v),
+                      ),
                     ),
-                  ),
-                  Expanded(child: _twoColumns(state.snippets)),
-                ],
-              );
-            },
+                    Expanded(
+                      child: context.isMobile
+                          ? _tabbed(state.snippets)
+                          : _twoColumns(state.snippets),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -215,34 +226,80 @@ class _SnippetsPageState extends State<SnippetsPage> {
       children: [
         _ColumnHeader(icon: icon, title: title, count: shown.length),
         const SizedBox(height: 8),
-        Expanded(
-          child: shown.isEmpty
-              ? _EmptyColumn(searching: _searching)
-              : _searching
-              ? ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 88),
-                  itemCount: shown.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) =>
-                      _tileFor(shown[index], index, false),
-                )
-              : ReorderableListView.builder(
-                  padding: const EdgeInsets.only(bottom: 88),
-                  buildDefaultDragHandles: false,
-                  itemCount: shown.length,
-                  onReorderItem: (oldIndex, newIndex) =>
-                      _reorderWithinType(type, oldIndex, newIndex),
-                  proxyDecorator: (child, _, _) =>
-                      Material(color: Colors.transparent, child: child),
-                  itemBuilder: (context, index) => Padding(
-                    key: ValueKey(shown[index].id),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _tileFor(shown[index], index, true),
-                  ),
-                ),
-        ),
+        Expanded(child: _listFor(type, shown)),
       ],
     );
+  }
+
+  // The two columns do not fit side by side on a phone, so each type gets its
+  // own tab.
+  Widget _tabbed(List<Snippet> all) {
+    final secrets = [
+      for (final s in all)
+        if (s.isSecret) s,
+    ];
+    final commands = [
+      for (final s in all)
+        if (!s.isSecret) s,
+    ];
+    final shownSecrets = _searching ? _filter(secrets) : secrets;
+    final shownCommands = _searching ? _filter(commands) : commands;
+    if (_searching && shownSecrets.isEmpty && shownCommands.isEmpty) {
+      return const _NoMatches();
+    }
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          TabBar(
+            tabs: [
+              Tab(text: "Secrets (${shownSecrets.length})"),
+              Tab(text: "Commands (${shownCommands.length})"),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              children: [
+                _tabList(SnippetType.secret, shownSecrets),
+                _tabList(SnippetType.command, shownCommands),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabList(SnippetType type, List<Snippet> shown) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: _listFor(type, shown),
+  );
+
+  Widget _listFor(SnippetType type, List<Snippet> shown) {
+    return shown.isEmpty
+        ? _EmptyColumn(searching: _searching)
+        : _searching
+        ? ListView.separated(
+            padding: const EdgeInsets.only(bottom: 88),
+            itemCount: shown.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) =>
+                _tileFor(shown[index], index, false),
+          )
+        : ReorderableListView.builder(
+            padding: const EdgeInsets.only(bottom: 88),
+            buildDefaultDragHandles: false,
+            itemCount: shown.length,
+            onReorderItem: (oldIndex, newIndex) =>
+                _reorderWithinType(type, oldIndex, newIndex),
+            proxyDecorator: (child, _, _) =>
+                Material(color: Colors.transparent, child: child),
+            itemBuilder: (context, index) => Padding(
+              key: ValueKey(shown[index].id),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _tileFor(shown[index], index, true),
+            ),
+          );
   }
 
   Widget _tileFor(Snippet snippet, int index, bool reorderable) => _SnippetTile(

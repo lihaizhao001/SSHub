@@ -91,26 +91,32 @@ class HelpPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text("Help")),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: AppTheme.maxContentWidth),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
-            children: [
-              const _SectionLabel("Command guide"),
-              const SizedBox(height: 8),
-              const _GuideLinkCard(),
-              const SizedBox(height: 28),
-              const _SectionLabel("Keyboard shortcuts"),
-              const SizedBox(height: 8),
-              for (final (keys, desc) in shortcuts)
-                _ShortcutRow(keys: keys, description: desc),
-              const SizedBox(height: 28),
-              const _SectionLabel("Guides"),
-              const SizedBox(height: 8),
-              for (final (icon, title, body) in guides)
-                _GuideCard(icon: icon, title: title, body: body),
-            ],
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTheme.maxContentWidth,
+            ),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
+              children: [
+                const _SectionLabel("Command guide"),
+                const SizedBox(height: 8),
+                const _GuideLinkCard(),
+                const SizedBox(height: 28),
+                const _SectionLabel("Keyboard shortcuts"),
+                const SizedBox(height: 8),
+                for (final (keys, desc) in shortcuts)
+                  _ShortcutRow(keys: keys, description: desc),
+                const SizedBox(height: 28),
+                const _SectionLabel("Guides"),
+                const SizedBox(height: 8),
+                for (final (icon, title, body) in guides)
+                  _GuideCard(icon: icon, title: title, body: body),
+              ],
+            ),
           ),
         ),
       ),

@@ -5,7 +5,15 @@ import 'package:xterm/xterm.dart' hide TerminalState;
 
 class TerminalKeyBar extends StatelessWidget {
   final Terminal terminal;
-  const TerminalKeyBar({super.key, required this.terminal});
+  final VoidCallback onHideKeyboard;
+  // Opens the terminal actions menu, anchored at the given screen position.
+  final void Function(Offset globalPosition) onShowMenu;
+  const TerminalKeyBar({
+    super.key,
+    required this.terminal,
+    required this.onHideKeyboard,
+    required this.onShowMenu,
+  });
 
   void _send(TerminalKey key, {bool ctrl = false}) =>
       terminal.keyInput(key, ctrl: ctrl);
@@ -22,32 +30,63 @@ class TerminalKeyBar extends StatelessWidget {
             top: BorderSide(color: theme.colorScheme.outlineVariant),
           ),
         ),
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        child: Row(
           children: [
-            _KeyButton(label: "ESC", onTap: () => _send(TerminalKey.escape)),
-            _KeyButton(label: "TAB", onTap: () => _send(TerminalKey.tab)),
-            _KeyButton(
-              label: "CTRL+C",
-              onTap: () => _send(TerminalKey.keyC, ctrl: true),
+            Expanded(
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                children: [
+                  _KeyButton(
+                    label: "ESC",
+                    onTap: () => _send(TerminalKey.escape),
+                  ),
+                  _KeyButton(label: "TAB", onTap: () => _send(TerminalKey.tab)),
+                  _KeyButton(
+                    label: "CTRL+C",
+                    onTap: () => _send(TerminalKey.keyC, ctrl: true),
+                  ),
+                  const VerticalDivider(width: 12, indent: 8, endIndent: 8),
+                  _KeyButton(
+                    icon: LucideIcons.chevronUp,
+                    onTap: () => _send(TerminalKey.arrowUp),
+                  ),
+                  _KeyButton(
+                    icon: LucideIcons.chevronDown,
+                    onTap: () => _send(TerminalKey.arrowDown),
+                  ),
+                  _KeyButton(
+                    icon: LucideIcons.chevronLeft,
+                    onTap: () => _send(TerminalKey.arrowLeft),
+                  ),
+                  _KeyButton(
+                    icon: LucideIcons.chevronRight,
+                    onTap: () => _send(TerminalKey.arrowRight),
+                  ),
+                ],
+              ),
             ),
-            const VerticalDivider(width: 12, indent: 8, endIndent: 8),
-            _KeyButton(
-              icon: LucideIcons.chevronUp,
-              onTap: () => _send(TerminalKey.arrowUp),
+            const VerticalDivider(width: 1, indent: 8, endIndent: 8),
+            Builder(
+              builder: (context) => IconButton(
+                tooltip: "Actions",
+                icon: const Icon(LucideIcons.ellipsisVertical, size: 20),
+                color: theme.colorScheme.onSurfaceVariant,
+                onPressed: () {
+                  final box = context.findRenderObject() as RenderBox?;
+                  onShowMenu(
+                    box == null
+                        ? Offset.zero
+                        : box.localToGlobal(box.size.center(Offset.zero)),
+                  );
+                },
+              ),
             ),
-            _KeyButton(
-              icon: LucideIcons.chevronDown,
-              onTap: () => _send(TerminalKey.arrowDown),
-            ),
-            _KeyButton(
-              icon: LucideIcons.chevronLeft,
-              onTap: () => _send(TerminalKey.arrowLeft),
-            ),
-            _KeyButton(
-              icon: LucideIcons.chevronRight,
-              onTap: () => _send(TerminalKey.arrowRight),
+            IconButton(
+              tooltip: "Hide keyboard",
+              icon: const Icon(LucideIcons.keyboardOff, size: 20),
+              color: theme.colorScheme.onSurfaceVariant,
+              onPressed: onHideKeyboard,
             ),
           ],
         ),

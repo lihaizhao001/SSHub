@@ -82,38 +82,44 @@ class WorkflowsPage extends StatelessWidget {
         icon: const Icon(LucideIcons.plus),
         label: const Text("New Workflow"),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: AppTheme.maxContentWidth),
-          child: BlocConsumer<WorkflowListBloc, WorkflowListState>(
-            listenWhen: (_, current) => current.errorMessage != null,
-            listener: (context, state) =>
-                showAppSnackBar(context, state.errorMessage!, success: false),
-            builder: (context, state) {
-              if (state.status == WorkflowListStatus.failure) {
-                return const _LoadFailed();
-              }
-              if (state.workflows.isEmpty) {
-                return _EmptyState(onAdd: () => _add(context));
-              }
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                itemCount: state.workflows.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  final workflow = state.workflows[index];
-                  return _WorkflowTile(
-                    workflow: workflow,
-                    serverLabel: workflow.serverId == null
-                        ? null
-                        : serverNames[workflow.serverId],
-                    onEdit: () => _edit(context, workflow),
-                    onDuplicate: () => _duplicate(context, workflow),
-                    onDelete: () => _delete(context, workflow),
-                  );
-                },
-              );
-            },
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppTheme.maxContentWidth,
+            ),
+            child: BlocConsumer<WorkflowListBloc, WorkflowListState>(
+              listenWhen: (_, current) => current.errorMessage != null,
+              listener: (context, state) =>
+                  showAppSnackBar(context, state.errorMessage!, success: false),
+              builder: (context, state) {
+                if (state.status == WorkflowListStatus.failure) {
+                  return const _LoadFailed();
+                }
+                if (state.workflows.isEmpty) {
+                  return _EmptyState(onAdd: () => _add(context));
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                  itemCount: state.workflows.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final workflow = state.workflows[index];
+                    return _WorkflowTile(
+                      workflow: workflow,
+                      serverLabel: workflow.serverId == null
+                          ? null
+                          : serverNames[workflow.serverId],
+                      onEdit: () => _edit(context, workflow),
+                      onDuplicate: () => _duplicate(context, workflow),
+                      onDelete: () => _delete(context, workflow),
+                    );
+                  },
+                );
+              },
+            ),
           ),
         ),
       ),

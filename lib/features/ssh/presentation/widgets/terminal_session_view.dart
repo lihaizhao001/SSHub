@@ -37,10 +37,12 @@ import 'package:xterm/xterm.dart' hide TerminalState;
 class TerminalSessionView extends StatefulWidget {
   final TerminalCubit session;
   final bool isActive;
+  final VoidCallback onCommandPalette;
   const TerminalSessionView({
     super.key,
     required this.session,
     required this.isActive,
+    required this.onCommandPalette,
   });
 
   @override
@@ -283,6 +285,10 @@ class TerminalSessionViewState extends State<TerminalSessionView> {
     );
   }
 
+  // Entry points for the command palette, reusing the picker run paths.
+  void runSnippet(Snippet snippet, SnippetUse use) => _useSnippet(snippet, use);
+  void runWorkflow(Workflow workflow) => _runWorkflow(workflow);
+
   // Resolves each step's placeholders, gates a workflow that carries a secret,
   // then runs it: send, wait for the expected prompt, send the reply.
   Future<void> _runWorkflow(Workflow workflow) async {
@@ -497,6 +503,7 @@ class TerminalSessionViewState extends State<TerminalSessionView> {
   // Ctrl+W and Ctrl+T are deliberately left alone: the shell uses them.
   // The rebindable actions the terminal handles itself, since it holds focus.
   static const _terminalActions = {
+    ShortcutAction.commandPalette,
     ShortcutAction.snippets,
     ShortcutAction.workflows,
     ShortcutAction.newTab,
@@ -517,6 +524,9 @@ class TerminalSessionViewState extends State<TerminalSessionView> {
         .shortcutOverrides;
 
     switch (matchShortcut(event, overrides, _terminalActions)) {
+      case ShortcutAction.commandPalette:
+        widget.onCommandPalette();
+        return KeyEventResult.handled;
       case ShortcutAction.snippets:
         showSnippets();
         return KeyEventResult.handled;
@@ -775,6 +785,8 @@ class TerminalSessionViewState extends State<TerminalSessionView> {
                         ),
                         padding: const EdgeInsets.all(12),
                         autofocus: widget.isActive,
+                        // Soft keyboards need a seeded buffer to send backspace.
+                        deleteDetection: Platform.isAndroid || Platform.isIOS,
                         cursorType: _cursorType(cursorStyle),
                         onCopy: SecurePlatform.copySensitive,
                         onSecondaryTapDown: (details, _) => pasteOnRightClick
@@ -841,7 +853,12 @@ class TerminalSessionViewState extends State<TerminalSessionView> {
                   ),
                 ),
                 if (Platform.isAndroid || Platform.isIOS)
-                  TerminalKeyBar(terminal: _terminal),
+                  TerminalKeyBar(
+                    terminal: _terminal,
+                    onHideKeyboard: _terminalFocus.unfocus,
+                    onShowMenu: (position) =>
+                        _showContextMenu(context, position),
+                  ),
               ],
             ),
           };

@@ -6,12 +6,17 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sshub/core/shortcuts/app_shortcuts.dart';
 import 'package:sshub/core/shortcuts/shortcut_actions.dart';
 import 'package:sshub/core/theme/app_theme.dart';
+import 'package:sshub/core/widgets/command_palette.dart';
 import 'package:sshub/features/settings/presentation/cubit/settings_cubit.dart';
+import 'package:sshub/features/settings/presentation/pages/settings_page.dart';
 import 'package:sshub/features/sftp/presentation/cubit/sftp_cubit.dart';
 import 'package:sshub/features/sftp/presentation/pages/file_viewer_page.dart';
 import 'package:sshub/features/sftp/presentation/widgets/sftp_path_bar.dart';
 import 'package:sshub/features/sftp/presentation/widgets/sftp_session_view.dart';
 import 'package:sshub/features/sftp/presentation/widgets/sftp_toolbar.dart';
+import 'package:sshub/features/snippets/domain/entities/snippet.dart';
+import 'package:sshub/features/snippets/presentation/bloc/snippet_list_bloc.dart';
+import 'package:sshub/features/snippets/presentation/widgets/snippet_picker_sheet.dart';
 import 'package:sshub/features/ssh/presentation/cubit/terminal_cubit.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_session.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_sessions_cubit.dart';
@@ -21,6 +26,7 @@ import 'package:sshub/features/ssh/presentation/widgets/terminal_session_view.da
 import 'package:sshub/features/ssh/presentation/widgets/workspace_tab_bar.dart';
 import 'package:sshub/features/stats/presentation/widgets/server_stats_bar.dart';
 import 'package:sshub/features/stats/presentation/widgets/server_stats_sheet.dart';
+import 'package:sshub/features/workflows/presentation/bloc/workflow_list_bloc.dart';
 
 // Hosts every open tab, terminal or file browser. Sessions live in
 // WorkspaceSessionsCubit, so they keep running while this page is popped; the
@@ -46,6 +52,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
   Map<ShortcutActivator, VoidCallback> _shortcutBindings(
     BuildContext context,
     Map<String, String> overrides,
+    WorkspaceSession active,
   ) {
     final sessions = context.read<WorkspaceSessionsCubit>();
     return {
@@ -57,6 +64,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
         shift: true,
       ),
       ...buildShortcuts({
+        ShortcutAction.commandPalette: () => _openPalette(context, active),
         ShortcutAction.newTab: () => ServerPickerSheet.openSession(context),
         ShortcutAction.closeTab: () =>
             sessions.closeSession(sessions.state.activeIndex),
@@ -65,6 +73,133 @@ class _WorkspacePageState extends State<WorkspacePage> {
         SingleActivator(sessionDigitKeys[i], alt: true): () =>
             sessions.setActive(i),
     };
+  }
+
+  // A searchable palette for the active tab: jump to another tab, switch kind,
+  // and on a terminal run any snippet or workflow for its server in one step.
+  void _openPalette(BuildContext context, WorkspaceSession active) {
+    final sessions = context.read<WorkspaceSessionsCubit>();
+    final commands = <PaletteCommand>[];
+
+    for (var i = 0; i < sessions.state.sessions.length; i++) {
+      final session = sessions.state.sessions[i];
+      if (session == active) continue;
+      final (IconData icon, String name) = switch (session) {
+        TerminalWorkspaceSession() => (
+          LucideIcons.terminal,
+          session.server.label,
+        ),
+        FileWorkspaceSession() => (LucideIcons.folder, session.server.label),
+        FileViewerWorkspaceSession(:final file) => (
+          LucideIcons.fileText,
+          file.name,
+        ),
+      };
+      commands.add(
+        PaletteCommand(
+          label: "Go to $name",
+          hint: "Tab",
+          icon: icon,
+          onRun: () => sessions.setActive(i),
+        ),
+      );
+    }
+
+    switch (active) {
+      case TerminalWorkspaceSession():
+        commands.add(
+          PaletteCommand(
+            label: "Browse files",
+            icon: LucideIcons.folder,
+            onRun: () => sessions.openFiles(active.server),
+          ),
+        );
+      case FileWorkspaceSession():
+        commands.add(
+          PaletteCommand(
+            label: "Open terminal",
+            icon: LucideIcons.terminal,
+            onRun: () => sessions.openTerminal(active.server),
+          ),
+        );
+      case FileViewerWorkspaceSession():
+        break;
+    }
+
+    commands.addAll([
+      PaletteCommand(
+        label: "New session",
+        icon: LucideIcons.plus,
+        onRun: () => ServerPickerSheet.openSession(context),
+      ),
+      PaletteCommand(
+        label: "Server info",
+        icon: LucideIcons.activity,
+        onRun: () => ServerStatsSheet.show(context, active.server),
+      ),
+      PaletteCommand(
+        label: "Settings",
+        icon: LucideIcons.settings,
+        onRun: () => Navigator.pushNamed(context, SettingsPage.route),
+      ),
+    ]);
+
+    if (active is TerminalWorkspaceSession) {
+      final termKey = _keyFor(active.cubit);
+      final serverId = active.server.id;
+      commands.add(
+        PaletteCommand(
+          label: "Find",
+          icon: LucideIcons.search,
+          onRun: () => termKey.currentState?.openSearch(),
+        ),
+      );
+      for (final s in context.read<SnippetListBloc>().state.snippets.where(
+        (s) => s.serverId == null || s.serverId == serverId,
+      )) {
+        final use = (s.autoRun && !s.isSecret)
+            ? SnippetUse.run
+            : SnippetUse.insert;
+        commands.add(
+          PaletteCommand(
+            label: s.label,
+            hint: s.isSecret ? "Secret" : "Snippet",
+            icon: s.isSecret ? LucideIcons.keyRound : LucideIcons.zap,
+            onRun: () => termKey.currentState?.runSnippet(s, use),
+          ),
+        );
+      }
+      for (final w in context.read<WorkflowListBloc>().state.workflows.where(
+        (w) => w.serverId == null || w.serverId == serverId,
+      )) {
+        commands.add(
+          PaletteCommand(
+            label: w.label,
+            hint: "Workflow",
+            icon: LucideIcons.workflow,
+            onRun: () => termKey.currentState?.runWorkflow(w),
+          ),
+        );
+      }
+    }
+
+    if (active is FileWorkspaceSession) {
+      final cubit = active.cubit;
+      commands.addAll([
+        PaletteCommand(
+          label: "Search files",
+          icon: LucideIcons.search,
+          onRun: cubit.toggleSearch,
+        ),
+        PaletteCommand(
+          label: "Refresh",
+          icon: LucideIcons.refreshCw,
+          onRun: cubit.refresh,
+        ),
+      ]);
+    }
+
+    showCommandPalette(context, commands: commands);
   }
 
   // Guards against an accidental back press ending several live connections.
@@ -142,7 +277,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
             sessions.closeAll();
           },
           child: CallbackShortcuts(
-            bindings: _shortcutBindings(context, overrides),
+            bindings: _shortcutBindings(context, overrides, active),
             // Yields focus once a terminal connects and asks for it.
             child: Focus(
               autofocus: true,
@@ -171,12 +306,19 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   ),
                   actions: [
                     IconButton(
-                      tooltip: "Server info",
+                      tooltip: "Command palette",
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(LucideIcons.activity),
-                      onPressed: () =>
-                          ServerStatsSheet.show(context, active.server),
+                      icon: const Icon(LucideIcons.searchCode),
+                      onPressed: () => _openPalette(context, active),
                     ),
+                    if (MediaQuery.sizeOf(context).width < 600)
+                      IconButton(
+                        tooltip: "Server info",
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(LucideIcons.activity),
+                        onPressed: () =>
+                            ServerStatsSheet.show(context, active.server),
+                      ),
                     _actionsFor(context, active),
                   ],
                   bottom: PreferredSize(
@@ -199,28 +341,30 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 ),
                 // IndexedStack keeps every session mounted, so switching tabs
                 // does not tear down a view or lose its scroll position.
-                body: Column(
-                  children: [
-                    // The live strip only fits a wide screen; on a phone the
-                    // app-bar info button opens the full sheet instead.
-                    if (MediaQuery.sizeOf(context).width >= 600)
-                      ServerStatsBar(
-                        key: ValueKey('stats-${active.server.id}'),
-                        server: active.server,
+                body: SafeArea(
+                  child: Column(
+                    children: [
+                      // The live strip only fits a wide screen; on a phone the
+                      // app-bar info button opens the full sheet instead.
+                      if (MediaQuery.sizeOf(context).width >= 600)
+                        ServerStatsBar(
+                          key: ValueKey('stats-${active.server.id}'),
+                          server: active.server,
+                        ),
+                      Expanded(
+                        // IndexedStack keeps every session mounted, so switching
+                        // tabs does not tear down a view or lose its scroll.
+                        child: IndexedStack(
+                          index: state.activeIndex,
+                          sizing: StackFit.expand,
+                          children: [
+                            for (final session in state.sessions)
+                              _viewFor(context, session, session == active),
+                          ],
+                        ),
                       ),
-                    Expanded(
-                      // IndexedStack keeps every session mounted, so switching
-                      // tabs does not tear down a view or lose its scroll.
-                      child: IndexedStack(
-                        index: state.activeIndex,
-                        sizing: StackFit.expand,
-                        children: [
-                          for (final session in state.sessions)
-                            _viewFor(session, session == active),
-                        ],
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -230,12 +374,17 @@ class _WorkspacePageState extends State<WorkspacePage> {
     );
   }
 
-  Widget _viewFor(WorkspaceSession session, bool isActive) {
+  Widget _viewFor(
+    BuildContext context,
+    WorkspaceSession session,
+    bool isActive,
+  ) {
     return switch (session) {
       TerminalWorkspaceSession(:final cubit) => TerminalSessionView(
         key: _keyFor(cubit),
         session: cubit,
         isActive: isActive,
+        onCommandPalette: () => _openPalette(context, session),
       ),
       FileWorkspaceSession(:final cubit) => SftpSessionView(
         key: ValueKey(cubit),
@@ -261,7 +410,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
             final key = _keyFor(cubit);
             return Row(
               children: [
-                if (terminalState is TerminalConnected) ...[
+                // On a phone these live in the command palette, so the bar only
+                // keeps the status dot.
+                if (terminalState is TerminalConnected &&
+                    MediaQuery.sizeOf(context).width >= 600) ...[
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: "Find (Ctrl+F)",

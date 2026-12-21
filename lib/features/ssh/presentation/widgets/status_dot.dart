@@ -24,6 +24,16 @@ class StatusDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (color, label) = terminalStatusOf(context, state);
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return Tooltip(
+        message: label,
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
