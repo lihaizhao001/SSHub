@@ -51,7 +51,6 @@ class _ConnectionsSectionState extends State<ConnectionsSection> {
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(5),
               ],
-              textAlign: TextAlign.center,
               decoration: const InputDecoration(isDense: true),
               onChanged: (v) {
                 final port = int.tryParse(v);

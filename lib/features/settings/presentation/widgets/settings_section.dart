@@ -49,12 +49,14 @@ List<SettingsSection> buildSettingsSections() => [
     subtitle: "Defaults for new servers",
     body: (_) => const ConnectionsSection(),
   ),
-  SettingsSection(
-    icon: LucideIcons.keyboard,
-    title: "Shortcuts",
-    subtitle: "Customise keyboard shortcuts",
-    body: (_) => const ShortcutsSection(),
-  ),
+  // Keyboard shortcuts need a physical keyboard, so desktop only.
+  if (!Platform.isAndroid && !Platform.isIOS)
+    SettingsSection(
+      icon: LucideIcons.keyboard,
+      title: "Shortcuts",
+      subtitle: "Customise keyboard shortcuts",
+      body: (_) => const ShortcutsSection(),
+    ),
   // App lock relies on the device biometric stack, which Linux lacks.
   if (!Platform.isLinux)
     SettingsSection(
