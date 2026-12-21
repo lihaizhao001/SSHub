@@ -13,6 +13,81 @@ List<Widget> buildSftpActions(
   SftpState state,
 ) {
   final scheme = Theme.of(context).colorScheme;
+  final busy = state.transfer != null;
+
+  void uploadFile() => cubit.upload(
+    confirmOverwrite: (name) => _confirmOverwrite(context, name),
+  );
+  void uploadFolder() => cubit.uploadFolder(
+    confirmOverwrite: (name) => _confirmOverwrite(context, name),
+  );
+
+  final search = IconButton(
+    tooltip: state.searching ? "Close search" : "Search this folder",
+    icon: Icon(
+      LucideIcons.search,
+      color: state.searching ? scheme.primary : null,
+    ),
+    onPressed: cubit.toggleSearch,
+  );
+  final select = IconButton(
+    tooltip: state.selecting ? "Cancel selection" : "Select files",
+    icon: Icon(
+      LucideIcons.listChecks,
+      color: state.selecting ? scheme.primary : null,
+    ),
+    onPressed: state.selecting ? cubit.exitSelection : cubit.enterSelection,
+  );
+
+  if (MediaQuery.sizeOf(context).width < 600) {
+    return [
+      search,
+      select,
+      PopupMenuButton<VoidCallback>(
+        tooltip: "More actions",
+        icon: const Icon(LucideIcons.ellipsisVertical),
+        onSelected: (action) => action(),
+        itemBuilder: (context) => [
+          _menuItem(
+            state.showHidden ? LucideIcons.eyeOff : LucideIcons.eye,
+            state.showHidden ? "Hide hidden files" : "Show hidden files",
+            cubit.toggleHidden,
+          ),
+          _menuItem(
+            state.gridView ? LucideIcons.list : LucideIcons.layoutGrid,
+            state.gridView ? "List view" : "Grid view",
+            cubit.toggleGridView,
+          ),
+          _menuItem(
+            state.readOnly ? LucideIcons.lockOpen : LucideIcons.lock,
+            state.readOnly ? "Allow changes" : "Switch to read-only",
+            () => _toggleReadOnly(context, cubit, state),
+          ),
+          if (!state.readOnly) ...[
+            _menuItem(
+              LucideIcons.folderPlus,
+              "New folder",
+              () => _createFolder(context, cubit),
+            ),
+            _menuItem(
+              LucideIcons.fileUp,
+              "Upload a file",
+              uploadFile,
+              enabled: !busy,
+            ),
+            _menuItem(
+              LucideIcons.folderUp,
+              "Upload a folder",
+              uploadFolder,
+              enabled: !busy,
+            ),
+          ],
+          _menuItem(LucideIcons.refreshCw, "Refresh", cubit.refresh),
+        ],
+      ),
+    ];
+  }
+
   return [
     IconButton(
       tooltip: state.showHidden ? "Hide hidden files" : "Show hidden files",
@@ -24,22 +99,8 @@ List<Widget> buildSftpActions(
       icon: Icon(state.gridView ? LucideIcons.list : LucideIcons.layoutGrid),
       onPressed: cubit.toggleGridView,
     ),
-    IconButton(
-      tooltip: state.searching ? "Close search" : "Search this folder",
-      icon: Icon(
-        LucideIcons.search,
-        color: state.searching ? scheme.primary : null,
-      ),
-      onPressed: cubit.toggleSearch,
-    ),
-    IconButton(
-      tooltip: state.selecting ? "Cancel selection" : "Select files",
-      icon: Icon(
-        LucideIcons.listChecks,
-        color: state.selecting ? scheme.primary : null,
-      ),
-      onPressed: state.selecting ? cubit.exitSelection : cubit.enterSelection,
-    ),
+    search,
+    select,
     IconButton(
       tooltip: state.readOnly ? "Read-only mode is on" : "Changes are allowed",
       icon: Icon(
@@ -57,20 +118,12 @@ List<Widget> buildSftpActions(
       IconButton(
         tooltip: "Upload a file",
         icon: const Icon(LucideIcons.fileUp),
-        onPressed: state.transfer == null
-            ? () => cubit.upload(
-                confirmOverwrite: (name) => _confirmOverwrite(context, name),
-              )
-            : null,
+        onPressed: busy ? null : uploadFile,
       ),
       IconButton(
         tooltip: "Upload a folder",
         icon: const Icon(LucideIcons.folderUp),
-        onPressed: state.transfer == null
-            ? () => cubit.uploadFolder(
-                confirmOverwrite: (name) => _confirmOverwrite(context, name),
-              )
-            : null,
+        onPressed: busy ? null : uploadFolder,
       ),
     ],
     IconButton(
@@ -81,6 +134,23 @@ List<Widget> buildSftpActions(
     const SizedBox(width: 4),
   ];
 }
+
+PopupMenuItem<VoidCallback> _menuItem(
+  IconData icon,
+  String label,
+  VoidCallback onSelected, {
+  bool enabled = true,
+}) => PopupMenuItem<VoidCallback>(
+  value: onSelected,
+  enabled: enabled,
+  child: Row(
+    children: [
+      Icon(icon, size: 18),
+      const SizedBox(width: 12),
+      Text(label),
+    ],
+  ),
+);
 
 Future<void> _toggleReadOnly(
   BuildContext context,

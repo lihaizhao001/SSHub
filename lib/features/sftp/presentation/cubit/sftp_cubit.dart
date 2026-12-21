@@ -803,11 +803,22 @@ class SftpCubit extends Cubit<SftpState> {
       final directory = Directory(chosen);
       if (await directory.exists()) return chosen;
     }
-    final fallback =
-        await getDownloadsDirectory() ??
-        await getApplicationDocumentsDirectory();
+    final fallback = await _defaultDownloadDir();
     await fallback.create(recursive: true);
     return fallback.path;
+  }
+
+  // getDownloadsDirectory is desktop-only and throws on mobile.
+  Future<Directory> _defaultDownloadDir() async {
+    if (Platform.isAndroid) {
+      return await getExternalStorageDirectory() ??
+          await getApplicationDocumentsDirectory();
+    }
+    if (Platform.isIOS) {
+      return getApplicationDocumentsDirectory();
+    }
+    return await getDownloadsDirectory() ??
+        await getApplicationDocumentsDirectory();
   }
 
   void _tickFolder(int files, int bytes, String name) {
