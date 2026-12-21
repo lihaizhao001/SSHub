@@ -25,6 +25,17 @@ class BackupRepositoryImpl implements BackupRepository {
     this._workflowDs,
   );
 
+  // Security is device-specific and onboarding is local; neither is backed up.
+  static const _deviceOnlySettings = {
+    'appLockEnabled',
+    'lockPasswordReveal',
+    'lockSnippetReveal',
+    'lockedTags',
+    'autoLockMinutes',
+    'blockScreenshots',
+    'onboardingComplete',
+  };
+
   @override
   Future<String> export({
     required bool includeServers,
@@ -55,7 +66,9 @@ class BackupRepositoryImpl implements BackupRepository {
     }
 
     if (includeSettings) {
-      payload['settings'] = (await _settingsDs.load()).toJson();
+      final settings = (await _settingsDs.load()).toJson()
+        ..removeWhere((key, _) => _deviceOnlySettings.contains(key));
+      payload['settings'] = settings;
     }
 
     if (passphrase != null) {
@@ -131,9 +144,12 @@ class BackupRepositoryImpl implements BackupRepository {
     }
 
     if (data['settings'] != null) {
-      await _settingsDs.save(
-        AppSettingsModel.fromJson(data['settings'] as Map<String, dynamic>),
-      );
+      final current = (await _settingsDs.load()).toJson();
+      final incoming = Map<String, dynamic>.from(
+        data['settings'] as Map<String, dynamic>,
+      )..removeWhere((key, _) => _deviceOnlySettings.contains(key));
+      current.addAll(incoming);
+      await _settingsDs.save(AppSettingsModel.fromJson(current));
     }
     return count;
   }
