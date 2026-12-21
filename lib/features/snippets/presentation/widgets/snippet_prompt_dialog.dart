@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:sshub/features/snippets/domain/snippet_placeholders.dart';
 
@@ -102,6 +103,30 @@ class _PromptField extends StatefulWidget {
 }
 
 class _PromptFieldState extends State<_PromptField> {
+  late final _focusNode = FocusNode(onKeyEvent: _onKey);
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  // Up/Down cycle through the suggestion chips while the field keeps focus;
+  // left/right still move the text cursor.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final options = widget.prompt.options;
+    if (options.isEmpty || event is KeyUpEvent) return KeyEventResult.ignored;
+    final down = event.logicalKey == LogicalKeyboardKey.arrowDown;
+    final up = event.logicalKey == LogicalKeyboardKey.arrowUp;
+    if (!down && !up) return KeyEventResult.ignored;
+    final current = options.indexOf(widget.controller.text);
+    final start = current < 0 ? (down ? -1 : 0) : current;
+    final next = (start + (down ? 1 : -1) + options.length) % options.length;
+    widget.controller.text = options[next];
+    setState(() {});
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final options = widget.prompt.options;
@@ -120,15 +145,20 @@ class _PromptFieldState extends State<_PromptField> {
                   ChoiceChip(
                     label: Text(option),
                     selected: widget.controller.text == option,
-                    onSelected: (_) => setState(() {
+                    // Return focus to the field so Enter submits the dialog
+                    // instead of re-toggling the chip.
+                    onSelected: (_) {
                       widget.controller.text = option;
-                    }),
+                      _focusNode.requestFocus();
+                      setState(() {});
+                    },
                   ),
               ],
             ),
           ),
         TextField(
           controller: widget.controller,
+          focusNode: _focusNode,
           autofocus: widget.autofocus,
           textInputAction: widget.isLast
               ? TextInputAction.done
@@ -141,7 +171,11 @@ class _PromptFieldState extends State<_PromptField> {
           // Keeps the selected chip in step with what is typed.
           onChanged: options.isEmpty ? null : (_) => setState(() {}),
           onSubmitted: (_) {
-            if (widget.isLast) widget.onSubmit();
+            if (widget.isLast) {
+              widget.onSubmit();
+            } else {
+              FocusScope.of(context).nextFocus();
+            }
           },
         ),
       ],

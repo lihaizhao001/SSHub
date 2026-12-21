@@ -79,7 +79,13 @@ class _DialogFieldState extends State<DialogField> {
       keyboardType: widget.keyboardType,
       inputFormatters: widget.inputFormatters,
       textInputAction: widget.textInputAction,
-      onFieldSubmitted: widget.onSubmitted,
+      onFieldSubmitted: (value) {
+        if (widget.onSubmitted != null) {
+          widget.onSubmitted!(value);
+        } else {
+          FocusScope.of(context).nextFocus();
+        }
+      },
       decoration: InputDecoration(
         labelText: widget.name,
         hintText: widget.hint,

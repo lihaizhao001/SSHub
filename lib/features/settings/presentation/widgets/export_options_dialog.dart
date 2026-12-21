@@ -90,7 +90,9 @@ class _ExportOptionsDialogState extends State<ExportOptionsDialog> {
                 _toggle(
                   icon: LucideIcons.settings2,
                   title: "Settings",
-                  subtitle: "App preferences",
+                  subtitle:
+                      "Appearance, shortcuts and other preferences, "
+                      "excluding security",
                   value: _settings,
                   onChanged: (v) => setState(() => _settings = v),
                 ),
@@ -136,6 +138,7 @@ class _ExportOptionsDialogState extends State<ExportOptionsDialog> {
                           icon: LucideIcons.asterisk,
                           obscureText: true,
                           textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _submit(),
                           validator: (v) =>
                               v != _pass.text ? "Does not match" : null,
                         ),
