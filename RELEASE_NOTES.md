@@ -1,3 +1,27 @@
+## SSHub 4.11.0
+
+This release adds a command palette and an app-wide zoom, and fixes a batch of issues on mobile.
+
+New
+
+- A command palette opens with Ctrl or Cmd and K, or from the app bar, to search and run any snippet or workflow for the current server, switch tabs and move around without the mouse. It is on the home screen too
+- App-wide zoom in Settings, from 80 to 150 percent, to scale the whole interface
+- Each tab carries a one-tap switch between that server's terminal and file browser
+
+Improvements
+
+- Forms submit when you press Enter, and a prompt's suggestions can be picked with the arrow keys
+- Backups no longer include security settings, so restoring one never changes the app lock on the device
+- Settings that only apply to one platform, such as keyboard shortcuts and the mouse options, are shown only where they work
+- Terminal select-all now covers the whole scrollback, not just the visible screen
+- The snippets page, the file browser toolbar and the prompt dialogs adapt to a small screen
+
+Fixes
+
+- On mobile the soft keyboard can be dismissed, backspace works, and downloading a file or folder now works and can be cancelled
+- The file browser header no longer covers the back button on a phone
+- Content stays clear of the display notch in landscape, and the title sits on the left on iOS
+
 ## SSHub 4.10.0
 
 This release adds a keyboard command palette, lets you hide servers behind the app lock, and simplifies how snippet and workflow prompts are written.

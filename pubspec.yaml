@@ -1,7 +1,7 @@
 name: sshub
 description: "SSHub is a fast, minimal SSH client for the desktop. Save your servers, connect with one click, and work in a full terminal. Credentials stay encrypted on your machine."
 publish_to: 'none'
-version: 4.10.0+17
+version: 4.11.0+18
 
 environment:
   sdk: ^3.12.0
@@ -103,3 +103,5 @@ flutter:
           weight: 400
         - asset: assets/fonts/UbuntuMono-Bold.ttf
           weight: 700
+xcross:
+  bundle_id: original
