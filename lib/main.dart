@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -12,11 +13,13 @@ import 'package:sshub/features/settings/domain/entities/app_settings.dart';
 import 'package:sshub/features/settings/domain/repositories/settings_repository.dart';
 import 'package:sshub/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:sshub/features/splash/presentation/pages/splash_page.dart';
+import 'package:sshub/features/ssh/presentation/cubit/workspace_layout.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   silenceHarmlessKeyAssertion();
   setupLocator();
+  if (Platform.isWindows) await WorkspaceLayout.instance.load();
 
   final settings = await sl<SettingsRepository>().load();
   await applyScreenshotBlocking(settings);

@@ -5,12 +5,18 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sshub/core/theme/app_theme.dart';
 import 'package:sshub/core/theme/server_colors.dart';
 import 'package:sshub/core/widgets/app_menu.dart';
+import 'package:sshub/features/sftp/domain/entities/remote_file.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_session.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_sessions_cubit.dart';
 
 class WorkspaceTabBar extends StatelessWidget {
   final VoidCallback onNewTab;
-  const WorkspaceTabBar({super.key, required this.onNewTab});
+  final bool desktop;
+  const WorkspaceTabBar({
+    super.key,
+    required this.onNewTab,
+    this.desktop = false,
+  });
 
   static const height = 44.0;
 
@@ -37,13 +43,31 @@ class WorkspaceTabBar extends StatelessWidget {
               children: [
                 for (var index = 0; index < state.sessions.length; index++) ...[
                   if (index > 0) const SizedBox(width: 6),
-                  _Tab(
-                    session: state.sessions[index],
-                    index: index,
-                    selected: index == state.activeIndex,
-                    onTap: () => sessions.setActive(index),
-                    onClose: () =>
-                        _closeTab(context, sessions, state.sessions[index]),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: desktop && index == state.activeIndex
+                          ? const Border(
+                              bottom: BorderSide(
+                                color: Color(0xff51dbac),
+                                width: 2,
+                              ),
+                            )
+                          : null,
+                    ),
+                    child: SizedBox(
+                      height: height,
+                      child: _Tab(
+                        session: state.sessions[index],
+                        index: index,
+                        selected: index == state.activeIndex,
+                        onTap: () => sessions.setActive(index),
+                        onClose: () => closeWorkspaceTab(
+                          context,
+                          sessions,
+                          state.sessions[index],
+                        ),
+                      ),
+                    ),
                   ),
                 ],
                 const SizedBox(width: 6),
@@ -115,14 +139,51 @@ void _duplicate(WorkspaceSessionsCubit sessions, WorkspaceSession session) {
   }
 }
 
-// Closing a file viewer with unsaved edits warns first; everything else closes
-// straight away.
-Future<void> _closeTab(
+Future<void> changeInlineEditor(
+  BuildContext context,
+  TerminalWorkspaceSession owner,
+  RemoteFile? file,
+) async {
+  final current = owner.editor;
+  if (current?.file.path == file?.path || current?.state.saving == true) return;
+  if (owner.unsaved && !await _confirmDiscard(context)) return;
+  if (!context.mounted || current != owner.editor) return;
+  context.read<WorkspaceSessionsCubit>().setEditor(owner, file);
+}
+
+Future<void> closeCurrentTab(
   BuildContext context,
   WorkspaceSessionsCubit sessions,
   WorkspaceSession session,
 ) async {
-  if (session is FileViewerWorkspaceSession && session.cubit.state.dirty) {
+  if (session is TerminalWorkspaceSession && session.shells.length > 1) {
+    sessions.closeShell(session, session.current);
+    return;
+  }
+  await closeWorkspaceTab(context, sessions, session);
+}
+
+Future<void> closeWorkspaceTab(
+  BuildContext context,
+  WorkspaceSessionsCubit sessions,
+  WorkspaceSession session,
+) async {
+  if (session is TerminalWorkspaceSession &&
+      session.editor?.state.saving == true) {
+    return;
+  }
+  final hasEdits =
+      session is TerminalWorkspaceSession && session.unsaved ||
+      sessions.state.sessions.whereType<FileViewerWorkspaceSession>().any(
+        (viewer) =>
+            viewer.cubit.state.dirty &&
+            (viewer == session ||
+                session is TerminalWorkspaceSession &&
+                    session.openedFiles == viewer.source ||
+                session is FileWorkspaceSession &&
+                    session.cubit == viewer.source),
+      );
+  if (hasEdits) {
     final discard = await _confirmDiscard(context);
     if (!discard || !context.mounted) return;
   }
@@ -190,19 +251,37 @@ class _TabChrome extends StatelessWidget {
         ContextMenuAction(
           icon: LucideIcons.x,
           label: "Close",
-          onPressed: () => _closeTab(context, sessions, session),
+          onPressed: () => closeWorkspaceTab(context, sessions, session),
         ),
         // Meaningless with a single tab, so left out rather than disabled.
         if (!onlyTab)
           ContextMenuAction(
             icon: LucideIcons.listX,
             label: "Close others",
-            onPressed: () => sessions.closeOthers(index),
+            onPressed: () async {
+              if (sessions.state.sessions
+                      .whereType<TerminalWorkspaceSession>()
+                      .any((s) => s != session && s.unsaved) &&
+                  !await _confirmDiscard(context)) {
+                return;
+              }
+              if (context.mounted) {
+                sessions.closeOthers(sessions.state.sessions.indexOf(session));
+              }
+            },
           ),
         ContextMenuAction(
           icon: LucideIcons.xCircle,
           label: "Close all",
-          onPressed: sessions.closeAll,
+          onPressed: () async {
+            if (sessions.state.sessions
+                    .whereType<TerminalWorkspaceSession>()
+                    .any((s) => s.unsaved) &&
+                !await _confirmDiscard(context)) {
+              return;
+            }
+            if (context.mounted) sessions.closeAll();
+          },
         ),
       ],
     );

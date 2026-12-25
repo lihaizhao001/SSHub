@@ -14,10 +14,35 @@ sealed class WorkspaceSession {
   Future<void> close();
 }
 
-class TerminalWorkspaceSession extends WorkspaceSession {
-  final TerminalCubit cubit;
-  TerminalWorkspaceSession(this.cubit);
+class ShellTab {
+  final int number;
+  final TerminalCubit terminal;
+  TerminalCubit? split;
+  ShellTab(this.number, this.terminal);
+  Future<void> close() async {
+    await Future.wait([terminal.close(), if (split != null) split!.close()]);
+  }
+}
 
+class TerminalWorkspaceSession extends WorkspaceSession {
+  TerminalWorkspaceSession(TerminalCubit first, this.createFiles)
+    : shells = [ShellTab(1, first)];
+  final List<ShellTab> shells;
+  int selectedShell = 0;
+  int nextNumber = 2;
+  ShellTab get current => shells[selectedShell];
+  TerminalCubit get cubit => current.terminal;
+  TerminalCubit? get split => current.split;
+  bool owns(TerminalCubit t) =>
+      shells.any((tab) => tab.terminal == t || tab.split == t);
+  FileViewerCubit? editor;
+  bool get unsaved =>
+      editor?.state.dirty == true || editor?.state.saving == true;
+
+  final SftpCubit Function() createFiles;
+  SftpCubit? _files;
+  SftpCubit get files => _files ??= createFiles();
+  SftpCubit? get openedFiles => _files;
   @override
   SshServer get server => cubit.server;
 
@@ -25,7 +50,13 @@ class TerminalWorkspaceSession extends WorkspaceSession {
   WorkspaceKind get kind => WorkspaceKind.terminal;
 
   @override
-  Future<void> close() => cubit.close();
+  Future<void> close() async {
+    await Future.wait([
+      for (final shell in shells) shell.close(),
+      if (editor != null) editor!.close(),
+      if (_files != null) _files!.close(),
+    ]);
+  }
 }
 
 class FileWorkspaceSession extends WorkspaceSession {

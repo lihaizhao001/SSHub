@@ -16,10 +16,10 @@ List<Widget> buildSftpActions(
   final busy = state.transfer != null;
 
   void uploadFile() => cubit.upload(
-    confirmOverwrite: (name) => _confirmOverwrite(context, name),
+    confirmOverwrite: (name) => confirmSftpOverwrite(context, name),
   );
   void uploadFolder() => cubit.uploadFolder(
-    confirmOverwrite: (name) => _confirmOverwrite(context, name),
+    confirmOverwrite: (name) => confirmSftpOverwrite(context, name),
   );
 
   final search = IconButton(
@@ -144,11 +144,7 @@ PopupMenuItem<VoidCallback> _menuItem(
   value: onSelected,
   enabled: enabled,
   child: Row(
-    children: [
-      Icon(icon, size: 18),
-      const SizedBox(width: 12),
-      Text(label),
-    ],
+    children: [Icon(icon, size: 18), const SizedBox(width: 12), Text(label)],
   ),
 );
 
@@ -184,14 +180,20 @@ Future<void> _toggleReadOnly(
   if (confirmed ?? false) cubit.toggleReadOnly();
 }
 
-Future<bool> _confirmOverwrite(BuildContext context, String name) async {
+Future<bool> confirmSftpOverwrite(
+  BuildContext context,
+  String name, {
+  bool folder = false,
+}) async {
   final result = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: const Text("Replace file?"),
+      title: Text(folder ? "合并文件夹？" : "Replace file?"),
       content: Text(
-        '"$name" already exists here. Uploading replaces it, and the copy on '
-        'the server cannot be recovered.',
+        folder
+            ? '目标已存在“$name”。将上传全部子目录和文件，覆盖同名文件，保留其他文件。'
+            : '"$name" already exists here. Uploading replaces it, and the copy on '
+                  'the server cannot be recovered.',
       ),
       actions: [
         TextButton(
@@ -203,7 +205,7 @@ Future<bool> _confirmOverwrite(BuildContext context, String name) async {
             backgroundColor: Theme.of(dialogContext).colorScheme.error,
           ),
           onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text("Replace"),
+          child: Text(folder ? "合并并覆盖" : "Replace"),
         ),
       ],
     ),

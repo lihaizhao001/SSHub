@@ -2,6 +2,7 @@ import 'package:sshub/features/ssh/domain/entities/ssh_server.dart';
 
 class SshServerModel extends SshServer {
   const SshServerModel({
+    super.profile,
     required super.id,
     required super.label,
     required super.host,
@@ -18,6 +19,16 @@ class SshServerModel extends SshServer {
   });
 
   factory SshServerModel.fromJson(Map<String, dynamic> json) => SshServerModel(
+    profile: switch (json['profile']) {
+      {
+        'os': String os,
+        'cores': int cores,
+        'memory': int memory,
+        'disk': int disk,
+      } =>
+        (os: os, cores: cores, memory: memory, disk: disk),
+      _ => null,
+    },
     id: json['id'] as String,
     label: json['label'] as String,
     host: json['host'] as String,
@@ -38,6 +49,13 @@ class SshServerModel extends SshServer {
   );
 
   Map<String, dynamic> toJson() => {
+    if (profile case final info?)
+      'profile': {
+        'os': info.os,
+        'cores': info.cores,
+        'memory': info.memory,
+        'disk': info.disk,
+      },
     'id': id,
     'label': label,
     'host': host,
@@ -54,6 +72,7 @@ class SshServerModel extends SshServer {
   };
 
   factory SshServerModel.fromEntity(SshServer e) => SshServerModel(
+    profile: e.profile,
     id: e.id,
     label: e.label,
     host: e.host,

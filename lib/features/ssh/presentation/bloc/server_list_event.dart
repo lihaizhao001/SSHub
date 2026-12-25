@@ -4,7 +4,16 @@ sealed class ServerListEvent {}
 
 final class ServerListLoaded extends ServerListEvent {}
 
-final class ServerReachabilityRequested extends ServerListEvent {}
+final class ServerReachabilityRequested extends ServerListEvent {
+  final Set<String>? ids;
+  ServerReachabilityRequested([this.ids]);
+}
+
+final class ServerProfileReceived extends ServerListEvent {
+  final SshServer source;
+  final ServerProfile profile;
+  ServerProfileReceived(this.source, this.profile);
+}
 
 final class ServerAdded extends ServerListEvent {
   final SshServer server;

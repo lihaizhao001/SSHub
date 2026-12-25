@@ -98,6 +98,7 @@ abstract interface class SftpSession {
   Future<void> uploadDirectory(
     String localPath,
     String remoteDir, {
+    bool includeAll = false,
     void Function(int bytes)? onProgress,
   });
 

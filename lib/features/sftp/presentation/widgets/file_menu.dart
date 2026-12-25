@@ -26,23 +26,23 @@ List<ContextMenuAction> fileMenuActions(
     ContextMenuAction(
       icon: LucideIcons.filePen,
       label: "Rename",
-      onPressed: () => _rename(context, file, cubit),
+      onPressed: () => renameRemoteFile(context, file, cubit),
     ),
     ContextMenuAction(
       icon: LucideIcons.shieldCheck,
       label: "Permissions",
-      onPressed: () => _permissions(context, file, cubit),
+      onPressed: () => editRemotePermissions(context, file, cubit),
     ),
     ContextMenuAction(
       icon: LucideIcons.trash2,
       label: "Delete",
       destructive: true,
-      onPressed: () => _delete(context, file, cubit),
+      onPressed: () => deleteRemoteFile(context, file, cubit),
     ),
   ],
 ];
 
-Future<void> _permissions(
+Future<void> editRemotePermissions(
   BuildContext context,
   RemoteFile file,
   SftpCubit cubit,
@@ -58,7 +58,7 @@ Future<void> _permissions(
   }
 }
 
-Future<void> _rename(
+Future<void> renameRemoteFile(
   BuildContext context,
   RemoteFile file,
   SftpCubit cubit,
@@ -73,7 +73,7 @@ Future<void> _rename(
   if (name != null && name != file.name) await cubit.rename(file, name);
 }
 
-Future<void> _delete(
+Future<void> deleteRemoteFile(
   BuildContext context,
   RemoteFile file,
   SftpCubit cubit,

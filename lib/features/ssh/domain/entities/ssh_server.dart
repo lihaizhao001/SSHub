@@ -1,8 +1,11 @@
 import 'package:equatable/equatable.dart';
 
+typedef ServerProfile = ({String os, int cores, int memory, int disk});
+
 enum AuthType { password, key }
 
 class SshServer extends Equatable {
+  final ServerProfile? profile;
   final String id;
   final String label;
   final String host;
@@ -18,6 +21,7 @@ class SshServer extends Equatable {
   final List<String> tags;
 
   const SshServer({
+    this.profile,
     required this.id,
     required this.label,
     required this.host,
@@ -34,6 +38,7 @@ class SshServer extends Equatable {
   });
 
   SshServer copyWith({
+    ServerProfile? profile,
     String? label,
     String? host,
     int? port,
@@ -47,6 +52,12 @@ class SshServer extends Equatable {
     DateTime? lastConnectedAt,
     List<String>? tags,
   }) => SshServer(
+    profile:
+        profile ??
+        ((host == null || host == this.host) &&
+                (port == null || port == this.port)
+            ? this.profile
+            : null),
     id: id,
     label: label ?? this.label,
     host: host ?? this.host,
@@ -64,6 +75,7 @@ class SshServer extends Equatable {
 
   @override
   List<Object?> get props => [
+    profile,
     id,
     label,
     host,

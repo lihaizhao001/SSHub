@@ -1,5 +1,12 @@
 // A point-in-time snapshot of a server's resource use, gathered over SSH.
+typedef TransferRate = ({double rx, double tx});
+
 class ServerStats {
+  final Map<String, TransferRate> rates;
+  final Map<String, (int, int)> totals;
+  final TransferRate? diskRate;
+  final double? userCpu, systemCpu;
+  final ({double rx, double tx})? traffic;
   final String hostname;
   final String os;
   final String kernel;
@@ -27,6 +34,12 @@ class ServerStats {
   final List<ProcessInfo> processes;
 
   const ServerStats({
+    this.traffic,
+    this.rates = const {},
+    this.totals = const {},
+    this.diskRate,
+    this.userCpu,
+    this.systemCpu,
     required this.hostname,
     required this.os,
     required this.kernel,
@@ -53,7 +66,11 @@ class DiskUsage {
   final String mount;
   final int total;
   final int used;
-  const DiskUsage({required this.mount, required this.total, required this.used});
+  const DiskUsage({
+    required this.mount,
+    required this.total,
+    required this.used,
+  });
 
   double get fraction => total <= 0 ? 0 : used / total;
 }
@@ -63,7 +80,7 @@ class ProcessInfo {
   final String command;
   final double cpuPercent;
   final double memPercent;
-  // Resident memory in KB; only the full process list fetches it.
+  // Resident memory in KB.
   final int? rssKb;
   const ProcessInfo({
     required this.pid,

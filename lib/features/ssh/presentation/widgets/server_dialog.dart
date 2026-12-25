@@ -21,15 +21,20 @@ import 'package:uuid/uuid.dart';
 
 class ServerDialog extends StatefulWidget {
   final SshServer? server;
-  const ServerDialog({super.key, this.server});
+  const ServerDialog({super.key, this.server, this.duplicate = false});
+  final bool duplicate;
 
   // Opens the form as a bottom sheet; returns the saved server or null.
-  static Future<SshServer?> show(BuildContext context, {SshServer? server}) {
+  static Future<SshServer?> show(
+    BuildContext context, {
+    SshServer? server,
+    bool duplicate = false,
+  }) {
     return showBlurredBottomSheet<SshServer>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => ServerDialog(server: server),
+      builder: (_) => ServerDialog(server: server, duplicate: duplicate),
     );
   }
 
@@ -64,7 +69,7 @@ class _ServerDialogState extends State<ServerDialog> {
     return {for (final s in servers) ...s.tags}.toList()..sort();
   }
 
-  bool get _isEditing => widget.server != null;
+  bool get _isEditing => widget.server != null && !widget.duplicate;
   AppSettings get _defaults => context.read<SettingsCubit>().state.settings;
   // Quiet until the first failed save, then validate live as the user types.
   AutovalidateMode _autovalidateMode = .disabled;
@@ -115,6 +120,11 @@ class _ServerDialogState extends State<ServerDialog> {
       description: _description.text.trim(),
       colorValue: _color,
       lastConnectedAt: widget.server?.lastConnectedAt,
+      profile:
+          widget.server?.host == _host.text.trim() &&
+              widget.server?.port == int.parse(_port.text.trim())
+          ? widget.server?.profile
+          : null,
       tags: _tags,
     );
     Navigator.pop(context, server);

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dartssh2/dartssh2.dart';
 
 import 'package:sshub/core/logging/app_log.dart';
+import 'package:sshub/features/ssh/data/datasources/server_profile.dart';
 import 'package:sshub/features/ssh/data/datasources/ssh_client_factory.dart';
 import 'package:sshub/features/ssh/domain/entities/ssh_server.dart';
 import 'package:sshub/features/ssh/domain/repositories/ssh_connection_repository.dart';
@@ -40,7 +41,9 @@ class SshConnectionRepositoryImpl implements SshConnectionRepository {
   }
 }
 
-class _DartSshSessionHandle implements SshSessionHandle {
+class _DartSshSessionHandle implements SshSessionHandle, ServerProfileReader {
+  @override
+  Future<ServerProfile?> readProfile() => readServerProfile(_client);
   final SSHClient _client;
   final SSHSession _session;
   final _output = StreamController<String>();

@@ -5,6 +5,10 @@ class SshConnectionException implements Exception {
   const SshConnectionException(this.message);
 }
 
+abstract interface class ServerProfileReader {
+  Future<ServerProfile?> readProfile();
+}
+
 abstract interface class SshSessionHandle {
   Stream<String> get output;
   Future<void> get done;

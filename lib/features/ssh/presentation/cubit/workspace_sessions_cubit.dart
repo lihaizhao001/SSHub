@@ -45,9 +45,80 @@ class WorkspaceSessionsCubit extends Cubit<WorkspaceSessionsState> {
     _add(
       TerminalWorkspaceSession(
         TerminalCubit(_connectToServer, server, scrollback: scrollback),
+        () => SftpCubit(_openSftpSession, server, _settings),
       ),
     );
   }
+
+  // Nested shells and the inline editor belong to the server tab.
+  void _changed() => emit(state.copyWith(revision: state.revision + 1));
+  void addShell(TerminalWorkspaceSession owner) {
+    if (owner.shells.length >= maxSessions) return;
+    owner.shells.add(
+      ShellTab(
+        owner.nextNumber++,
+        TerminalCubit(
+          _connectToServer,
+          owner.server,
+          scrollback: _settings.state.settings.terminalScrollback,
+        ),
+      ),
+    );
+    selectShell(owner, owner.shells.last);
+  }
+
+  void selectShell(TerminalWorkspaceSession owner, ShellTab tab) {
+    final i = owner.shells.indexOf(tab);
+    if (i < 0) return;
+    owner.selectedShell = i;
+    _changed();
+  }
+
+  void closeShell(TerminalWorkspaceSession owner, ShellTab tab) {
+    final i = owner.shells.indexOf(tab);
+    if (i < 0 || owner.shells.length == 1) return;
+    owner.shells.removeAt(i).close();
+    if (i < owner.selectedShell || owner.selectedShell == owner.shells.length) {
+      owner.selectedShell--;
+    }
+    _changed();
+  }
+
+  void setEditor(TerminalWorkspaceSession owner, RemoteFile? file) {
+    if (!state.sessions.contains(owner)) return;
+    final source = owner.openedFiles?.session;
+    if (file != null && source == null) return;
+    owner.editor?.close();
+    owner.editor = file == null
+        ? null
+        : FileViewerCubit(
+            source!,
+            file,
+            maxBytes: _settings.state.settings.fileViewerMaxMb * 1024 * 1024,
+          );
+    _changed();
+  }
+
+  void toggleSplit(TerminalWorkspaceSession session) {
+    final old = session.split;
+    if (old == null) {
+      session.current.split = TerminalCubit(
+        _connectToServer,
+        session.server,
+        scrollback: _settings.state.settings.terminalScrollback,
+      );
+    } else {
+      session.current.split = null;
+      old.close();
+    }
+    _changed();
+  }
+
+  SftpCubit? _browser(WorkspaceSession session) => switch (session) {
+    TerminalWorkspaceSession() => session.openedFiles,
+    FileWorkspaceSession() => session.cubit,
+    _ => null,
+  };
 
   // Opens a file browser tab, focusing an open one for the same server first.
   void openFiles(SshServer server, {bool focusExisting = true}) {
@@ -108,9 +179,10 @@ class WorkspaceSessionsCubit extends Cubit<WorkspaceSessionsState> {
     final target = state.sessions[index];
     // Closing a browser also closes the file viewers that borrowed it.
     final toClose = <WorkspaceSession>{target};
-    if (target is FileWorkspaceSession) {
+    final owner = _browser(target);
+    if (owner != null) {
       for (final s in state.sessions) {
-        if (s is FileViewerWorkspaceSession && s.source == target.cubit) {
+        if (s is FileViewerWorkspaceSession && s.source == owner) {
           toClose.add(s);
         }
       }
@@ -142,7 +214,7 @@ class WorkspaceSessionsCubit extends Cubit<WorkspaceSessionsState> {
     final keep = <WorkspaceSession>{kept};
     if (kept is FileViewerWorkspaceSession) {
       for (final s in state.sessions) {
-        if (s is FileWorkspaceSession && s.cubit == kept.source) keep.add(s);
+        if (_browser(s) == kept.source) keep.add(s);
       }
     }
     for (final session in state.sessions) {

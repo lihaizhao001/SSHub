@@ -10,6 +10,7 @@ import 'package:sshub/features/ssh/data/datasources/ssh_client_factory.dart';
 import 'package:sshub/features/ssh/domain/entities/ssh_server.dart';
 import 'package:sshub/features/ssh/domain/repositories/ssh_connection_repository.dart';
 import 'package:sshub/features/stats/domain/entities/server_stats.dart';
+import 'package:sshub/features/stats/presentation/cubit/network_meter.dart';
 
 class ServerStatsState {
   final ServerStats? stats;
@@ -40,17 +41,44 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
   bool _paused = false;
   bool _connecting = false;
   bool _everConnected = false;
-  (int idle, int total)? _prevCpu;
+  (int idle, int total, int user)? _prevCpu;
+  double? _user;
+  (int, int, Duration)? _previousDisk;
+  TransferRate? _diskSpeed(String row, Duration now) {
+    final values = row.split(RegExp(r'\s+'));
+    final prev = _previousDisk;
+    _previousDisk = null;
+    if (values.length != 2) return null;
+    final r = int.tryParse(values[0]), w = int.tryParse(values[1]);
+    if (r == null || w == null) return null;
+    _previousDisk = (r, w, now);
+    if (prev == null || r < prev.$1 || w < prev.$2) return null;
+    final seconds = (now - prev.$3).inMicroseconds / 1e6;
+    if (seconds <= 0) return null;
+    return (
+      rx: (r - prev.$1) * 512 / seconds,
+      tx: (w - prev.$2) * 512 / seconds,
+    );
+  }
+
+  final _meter = NetworkMeter();
+  final _clock = Stopwatch()..start();
 
   // Poll this often while healthy; while a reconnect keeps failing, wait
   // _backoff instead and grow it up to _maxBackoff so a down or refusing server
   // is not hammered every few seconds.
-  static const _interval = Duration(seconds: 3);
-  static const _maxBackoff = Duration(seconds: 60);
-  Duration _backoff = _interval;
+  Duration _interval;
+  void setInterval(int seconds) {
+    _interval = Duration(seconds: seconds);
+    if (_timer != null && _client != null) _scheduleNext(_interval);
+  }
 
-  ServerStatsCubit(this.server, this._clients)
-    : super(const ServerStatsState(loading: true)) {
+  static const _maxBackoff = Duration(seconds: 60);
+  late Duration _backoff = _interval;
+
+  ServerStatsCubit(this.server, this._clients, {int seconds = 3})
+    : _interval = Duration(seconds: seconds),
+      super(const ServerStatsState(loading: true)) {
     WidgetsBinding.instance.addObserver(this);
     _tick();
   }
@@ -71,13 +99,15 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
   // it returns, so a backgrounded window is not holding an SSH poll every 3s.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && _paused) {
       _paused = false;
       _backoff = _interval;
       if (!_closed) _tick();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _paused = true;
+      _meter.reset();
+      _previousDisk = null;
       _prevCpu = null; // a gap makes the next CPU delta meaningless
       _timer?.cancel();
       _timer = null;
@@ -126,7 +156,7 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
         privateKey: server.privateKey.isEmpty ? null : server.privateKey,
         keyPassphrase: server.passphrase.isEmpty ? null : server.passphrase,
       );
-      if (_closed) {
+      if (_closed || _paused) {
         client.close();
         return;
       }
@@ -149,20 +179,25 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
 
   Future<void> _poll() async {
     final client = _client;
-    if (client == null || _busy || _closed) return;
+    if (client == null || _busy || _closed || _paused) return;
     _busy = true;
     try {
       final out = await client
           .run(_command)
           .timeout(const Duration(seconds: 10));
+      if (_closed || _paused) return;
       final stats = _parse(utf8.decode(out, allowMalformed: true));
       if (!isClosed) emit(ServerStatsState(stats: stats));
     } catch (e, st) {
       appLog("Server stats poll failed", e, st);
       // A dead connection is dropped so the next tick reconnects; a merely slow
       // command keeps the last snapshot on screen.
-      if (client.isClosed) {
+      if (_closed) return;
+      if (client.isClosed || e is TimeoutException) {
+        client.close();
         _client = null;
+        _meter.reset();
+        _previousDisk = null;
         _prevCpu = null;
       }
       if (state.stats == null) {
@@ -192,7 +227,16 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
         i < loadFields.length ? (double.tryParse(loadFields[i]) ?? 0) : 0;
 
     final mem = _memory(sec(7));
+    final cpu = _cpuPercent(sec(6));
+    final now = _clock.elapsed;
+    final traffic = _meter.read(sec(11), now);
     return ServerStats(
+      traffic: traffic,
+      totals: _meter.totals,
+      rates: _meter.rates,
+      diskRate: _diskSpeed(sec(12), now),
+      userCpu: cpu == null ? null : _user,
+      systemCpu: cpu == null ? null : (cpu - _user!).clamp(0, 100),
       hostname: sec(0),
       kernel: sec(1),
       os: sec(2),
@@ -201,7 +245,7 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
       load5: load(1),
       load15: load(2),
       cores: int.tryParse(sec(5)) ?? 0,
-      cpuPercent: _cpuPercent(sec(6)),
+      cpuPercent: cpu,
       memTotal: mem.memTotal,
       memUsed: mem.memUsed,
       swapTotal: mem.swapTotal,
@@ -221,13 +265,15 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
     if (fields.length < 5 || fields.contains(null)) return null;
     final f = fields.cast<int>();
     final idle = f[3] + f[4]; // idle + iowait
-    final total = f.reduce((a, b) => a + b);
+    final total = f.take(8).reduce((a, b) => a + b);
     final prev = _prevCpu;
-    _prevCpu = (idle, total);
+    final user = f[0] + f[1];
+    _prevCpu = (idle, total, user);
     if (prev == null) return null;
     final deltaTotal = total - prev.$2;
     final deltaIdle = idle - prev.$1;
     if (deltaTotal <= 0) return null;
+    _user = (100 * (user - prev.$3) / deltaTotal).clamp(0, 100);
     return (100 * (1 - deltaIdle / deltaTotal)).clamp(0, 100).toDouble();
   }
 
@@ -273,18 +319,20 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
   List<ProcessInfo> _processes(String block) {
     final list = <ProcessInfo>[];
     for (final line in const LineSplitter().convert(block)) {
-      // pid, %cpu, %mem are fixed fields; args is last and may hold spaces.
+      // pid, %cpu, %mem, RSS and process name (which may contain spaces).
       final cols = line.trim().split(RegExp(r'\s+'));
       if (cols.length < 4) continue;
       final pid = int.tryParse(cols[0]);
       final cpu = double.tryParse(cols[1]);
       final mem = double.tryParse(cols[2]);
       if (pid == null || cpu == null || mem == null) continue;
-      final command = cols.sublist(3).join(' ');
+      final rss = cols.length >= 5 ? int.tryParse(cols[3]) : null;
+      final command = cols.sublist(rss == null ? 3 : 4).join(' ');
       list.add(
         ProcessInfo(
           pid: pid,
           command: command,
+          rssKb: rss,
           cpuPercent: cpu,
           memPercent: mem,
         ),
@@ -301,9 +349,8 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
     return GpuUsage(utilPercent: v[0], memUsedMb: v[1], memTotalMb: v[2]);
   }
 
-  String _message(Object e) => e is SshConnectionException
-      ? e.message
-      : "Could not read server info.";
+  String _message(Object e) =>
+      e is SshConnectionException ? e.message : "Could not read server info.";
 
   @override
   Future<void> close() {
@@ -317,8 +364,7 @@ class ServerStatsCubit extends Cubit<ServerStatsState>
 
 // One shell command gathering every metric; sections split on <<>>. Anything
 // missing (nvidia-smi, a field) just parses empty and is hidden.
-const _command =
-    r'''
+const _command = r'''
 hostname; echo '<<>>'
 uname -r; echo '<<>>'
 (. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME"); echo '<<>>'
@@ -329,5 +375,7 @@ grep '^cpu ' /proc/stat; echo '<<>>'
 grep -E 'MemTotal|MemAvailable|SwapTotal|SwapFree' /proc/meminfo; echo '<<>>'
 timeout 5 df -B1 --output=target,size,used -x tmpfs -x devtmpfs -x overlay -x squashfs 2>/dev/null | tail -n +2; echo '<<>>'
 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null; echo '<<>>'
-ps -eo pid,pcpu,pmem,args --sort=-pcpu 2>/dev/null | grep -v -e '--sort=-pcpu' | head -n 6
+ps -eo pid,pcpu,pmem,rss,comm --sort=-pcpu 2>/dev/null | grep -v -e '--sort=-pcpu' | head -n 6; echo '<<>>'
+cat /proc/net/dev 2>/dev/null; echo '<<>>'
+awk '$3 ~ /^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)$/ {r+=$6;w+=$10;n++} END {if(n) printf "%.0f %.0f\n",r,w}' /proc/diskstats 2>/dev/null
 ''';

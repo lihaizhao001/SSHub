@@ -745,6 +745,7 @@ class _DartSftpSession implements SftpSession {
   Future<void> uploadDirectory(
     String localPath,
     String remoteDir, {
+    bool includeAll = false,
     void Function(int bytes)? onProgress,
   }) => _wrap(timeout: null, () async {
     _cancelled = false;
@@ -753,14 +754,14 @@ class _DartSftpSession implements SftpSession {
     // walk is the fallback when either side has no tar.
     if (await _localTarAvailable()) {
       try {
-        return await _uploadViaTar(localPath, remoteDir, onProgress);
+        return await _uploadViaTar(localPath, remoteDir, onProgress, includeAll);
       } on SftpCancelled {
         rethrow;
       } catch (e, st) {
         appLog("Tar upload failed, using per-file transfer", e, st);
       }
     }
-    return _uploadViaSftp(localPath, remoteDir, onProgress);
+    return _uploadViaSftp(localPath, remoteDir, onProgress, includeAll);
   });
 
   // Streams a local gzip tar into the server's tar, which extracts it under
@@ -769,6 +770,7 @@ class _DartSftpSession implements SftpSession {
     String localPath,
     String remoteDir,
     void Function(int bytes)? onProgress,
+    bool includeAll,
   ) async {
     final directory = Directory(localPath);
     final parent = directory.parent.path;
@@ -781,7 +783,7 @@ class _DartSftpSession implements SftpSession {
       '-z',
       '-f',
       '-',
-      ..._tarExcludeArgs(),
+      if (!includeAll) ..._tarExcludeArgs(),
       '--',
       base,
     ], workingDirectory: parent);
@@ -851,12 +853,13 @@ class _DartSftpSession implements SftpSession {
     }
   }
 
-  // Recreates the local folder on the server one file at a time, skipping build
-  // caches. Files upload concurrently to hide per-file round trips.
+  // Recreates the local folder with concurrent file uploads. The tree can
+  // include build caches that the standalone browser skips by default.
   Future<void> _uploadViaSftp(
     String localPath,
     String remoteDir,
     void Function(int bytes)? onProgress,
+    bool includeAll,
   ) async {
     final root = RemotePath.join(remoteDir, _baseName(localPath));
     var sent = 0;
@@ -891,7 +894,7 @@ class _DartSftpSession implements SftpSession {
         _throwIfCancelled();
         final name = _baseName(entity.path);
         final isDir = entity is Directory;
-        if (_isIgnoredName(name, isDir) ||
+        if ((!includeAll && _isIgnoredName(name, isDir)) ||
             !RemotePath.isSafeLocalSegment(name)) {
           continue;
         }

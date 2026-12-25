@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -14,7 +15,14 @@ import 'package:sshub/features/sftp/presentation/cubit/sftp_cubit.dart';
 class FileViewerView extends StatefulWidget {
   // The browser this file was opened from; used to read, save and download it.
   final SftpCubit source;
-  const FileViewerView({super.key, required this.source});
+  final bool inline;
+  final VoidCallback? onClose;
+  const FileViewerView({
+    super.key,
+    required this.source,
+    this.inline = false,
+    this.onClose,
+  });
 
   @override
   State<FileViewerView> createState() => _FileViewerViewState();
@@ -40,13 +48,34 @@ class _FileViewerViewState extends State<FileViewerView> {
   }
 
   // Mirrors the unsaved state to the cubit so closing the tab can warn.
-  void _syncDirty() => _viewer.setDirty(_dirty);
+  void _syncDirty() {
+    if (widget.inline) _viewer.draft = _dirty ? _controller.text : null;
+    _viewer.setDirty(_dirty);
+  }
+
+  bool _started = false;
+  void _autoEdit(FileViewerState state) {
+    if (!widget.inline ||
+        _started ||
+        state.status != FileViewerStatus.ready ||
+        state.truncated ||
+        widget.source.state.readOnly) {
+      return;
+    }
+    _started = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_editing && !widget.source.state.readOnly) {
+        _startEditing(state);
+      }
+    });
+  }
 
   void _startEditing(FileViewerState state) {
     _usesCrlf = state.text.contains('\r\n');
-    final normalised =
-        _usesCrlf ? state.text.replaceAll('\r\n', '\n') : state.text;
-    _controller.text = normalised;
+    final normalised = _usesCrlf
+        ? state.text.replaceAll('\r\n', '\n')
+        : state.text;
+    _controller.text = _viewer.draft ?? normalised;
     _savedText = normalised;
     setState(() => _editing = true);
     _syncDirty();
@@ -100,9 +129,15 @@ class _FileViewerViewState extends State<FileViewerView> {
   }
 
   Future<void> _save() async {
+    if (_viewer.state.saving || !_dirty) return;
+    if (widget.source.state.readOnly) {
+      showAppSnackBar(context, '请先关闭只读模式');
+      return;
+    }
     final normalised = _controller.text;
-    final payload =
-        _usesCrlf ? normalised.replaceAll('\n', '\r\n') : normalised;
+    final payload = _usesCrlf
+        ? normalised.replaceAll('\n', '\r\n')
+        : normalised;
     await _viewer.save(payload);
     if (!mounted) return;
     final error = _viewer.state.saveError;
@@ -111,7 +146,7 @@ class _FileViewerViewState extends State<FileViewerView> {
       return;
     }
     _savedText = normalised;
-    setState(() => _editing = false);
+    setState(() => _editing = widget.inline || _controller.text != normalised);
     _syncDirty();
     showAppSnackBar(context, "Saved");
   }
@@ -127,91 +162,125 @@ class _FileViewerViewState extends State<FileViewerView> {
     final scheme = theme.colorScheme;
     final file = _viewer.file;
 
-    return BlocBuilder<FileViewerCubit, FileViewerState>(
-      builder: (context, state) {
-        final isText = state.status == FileViewerStatus.ready;
-        final editing = _editing && isText;
-        return Column(
-          children: [
-            Material(
-              color: scheme.surface,
-              child: Container(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: scheme.outlineVariant),
-                  ),
-                ),
-                padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            file.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            editing ? "Editing" : _subtitle(state, file.size),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
+    return BlocSelector<SftpCubit, SftpState, bool>(
+      bloc: widget.source,
+      selector: (s) => s.readOnly,
+      builder: (context, readOnly) => BlocBuilder<FileViewerCubit, FileViewerState>(
+        builder: (context, state) {
+          _autoEdit(state);
+          final isText = state.status == FileViewerStatus.ready;
+          final editing = _editing && isText;
+          return Column(
+            children: [
+              Material(
+                color: scheme.surface,
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: scheme.outlineVariant),
                     ),
-                    ...(editing
-                        ? _editingActions(state)
-                        : _viewingActions(context, state, isText)),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: editing
-                  ? _Editor(controller: _controller, onChanged: _onEdited)
-                  : switch (state.status) {
-                      FileViewerStatus.loading => const Center(
-                        child: SizedBox(
-                          width: 36,
-                          height: 36,
-                          child: CircularProgressIndicator(strokeWidth: 3),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              widget.inline
+                                  ? "${state.dirty ? '●  ' : ''}${file.path}"
+                                  : file.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              editing
+                                  ? (widget.inline
+                                        ? "编辑中 · Ctrl+S 保存"
+                                        : "Editing")
+                                  : _subtitle(state, file.size),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      FileViewerStatus.failure => _Message(
-                        icon: LucideIcons.circleAlert,
-                        iconColor: scheme.error,
-                        title: "Could not read this file",
-                        detail: state.errorMessage ?? "",
-                        onRetry: _viewer.load,
-                      ),
-                      FileViewerStatus.binary => _Message(
-                        icon: LucideIcons.braces,
-                        iconColor: scheme.onSurfaceVariant,
-                        title: "Not a text file",
-                        detail:
-                            "This looks like binary data. Download it to open "
-                            "it in another program.",
-                      ),
-                      FileViewerStatus.ready => Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (state.truncated)
-                            _TruncatedBanner(shown: _viewer.maxBytes),
-                          Expanded(child: _TextBody(text: state.text)),
-                        ],
-                      ),
-                    },
-            ),
-          ],
-        );
-      },
+                      if (widget.inline && readOnly)
+                        IconButton(
+                          tooltip: '只读 · 允许更改',
+                          onPressed: widget.source.toggleReadOnly,
+                          icon: const Icon(LucideIcons.lock, size: 17),
+                        ),
+                      ...(editing
+                          ? _editingActions(state)
+                          : _viewingActions(context, state, isText)),
+                      if (widget.inline)
+                        IconButton(
+                          tooltip: '关闭编辑器',
+                          icon: const Icon(LucideIcons.x, size: 18),
+                          onPressed: state.saving ? null : widget.onClose,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: editing
+                    ? CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(
+                            LogicalKeyboardKey.keyS,
+                            control: true,
+                          ): _save,
+                        },
+                        child: _Editor(
+                          controller: _controller,
+                          onChanged: _onEdited,
+                        ),
+                      )
+                    : switch (state.status) {
+                        FileViewerStatus.loading => const Center(
+                          child: SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: CircularProgressIndicator(strokeWidth: 3),
+                          ),
+                        ),
+                        FileViewerStatus.failure => _Message(
+                          icon: LucideIcons.circleAlert,
+                          iconColor: scheme.error,
+                          title: "Could not read this file",
+                          detail: state.errorMessage ?? "",
+                          onRetry: _viewer.load,
+                        ),
+                        FileViewerStatus.binary => _Message(
+                          icon: LucideIcons.braces,
+                          iconColor: scheme.onSurfaceVariant,
+                          title: "Not a text file",
+                          detail:
+                              "This looks like binary data. Download it to open "
+                              "it in another program.",
+                        ),
+                        FileViewerStatus.ready => Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (state.truncated)
+                              _TruncatedBanner(shown: _viewer.maxBytes),
+                            Expanded(child: _TextBody(text: state.text)),
+                          ],
+                        ),
+                      },
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -223,8 +292,8 @@ class _FileViewerViewState extends State<FileViewerView> {
 
   List<Widget> _editingActions(FileViewerState state) => [
     IconButton(
-      tooltip: "Cancel",
-      icon: const Icon(LucideIcons.x),
+      tooltip: widget.inline ? "放弃编辑" : "Cancel",
+      icon: Icon(widget.inline ? LucideIcons.undo2 : LucideIcons.x),
       onPressed: state.saving ? null : _cancelEditing,
     ),
     state.saving
@@ -237,8 +306,8 @@ class _FileViewerViewState extends State<FileViewerView> {
             ),
           )
         : IconButton(
-            tooltip: "Save",
-            icon: const Icon(LucideIcons.check),
+            tooltip: widget.inline ? "保存 (Ctrl+S)" : "Save",
+            icon: Icon(widget.inline ? LucideIcons.save : LucideIcons.check),
             onPressed: _dirty ? _save : null,
           ),
     const SizedBox(width: 4),
@@ -403,42 +472,44 @@ class _Message extends StatelessWidget {
     final scheme = theme.colorScheme;
 
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 56, color: iconColor),
-              const SizedBox(height: 20),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                detail,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-              if (onRetry != null) ...[
-                const SizedBox(height: 28),
-                SizedBox(
-                  width: 220,
-                  child: FilledButton.icon(
-                    onPressed: onRetry,
-                    icon: const Icon(LucideIcons.refreshCw),
-                    label: const Text("Try Again"),
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 56, color: iconColor),
+                const SizedBox(height: 20),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  detail,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                if (onRetry != null) ...[
+                  const SizedBox(height: 28),
+                  SizedBox(
+                    width: 220,
+                    child: FilledButton.icon(
+                      onPressed: onRetry,
+                      icon: const Icon(LucideIcons.refreshCw),
+                      label: const Text("Try Again"),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

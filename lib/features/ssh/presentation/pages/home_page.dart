@@ -25,6 +25,7 @@ import 'package:sshub/features/ssh/presentation/pages/workspace_page.dart';
 import 'package:sshub/features/ssh/presentation/widgets/home_header.dart';
 import 'package:sshub/features/ssh/presentation/widgets/server_card.dart';
 import 'package:sshub/features/ssh/presentation/widgets/server_dialog.dart';
+import 'package:sshub/features/ssh/presentation/widgets/windows_server_table.dart';
 import 'package:sshub/features/workflows/presentation/pages/workflows_page.dart';
 
 // 180 carries deliberate slack, so the card only needs to grow once its text
@@ -80,7 +81,7 @@ class _HomePageState extends State<HomePage> {
       return s.label.toLowerCase().contains(q) ||
           s.host.toLowerCase().contains(q) ||
           s.description.toLowerCase().contains(q) ||
-          s.tags.any((t) => t.contains(q));
+          s.tags.any((t) => t.toLowerCase().contains(q));
     }).toList();
   }
 
@@ -157,7 +158,12 @@ class _HomePageState extends State<HomePage> {
         .state
         .settings
         .shortcutOverrides;
-    final servers = context.read<ServerListBloc>().state.servers;
+    final settings = context.read<SettingsCubit>().state.settings;
+    final hide =
+        settings.appLockEnabled && !context.read<HiddenServersCubit>().state;
+    final servers = context.read<ServerListBloc>().state.servers.where(
+      (s) => !hide || !s.tags.any(settings.lockedTags.contains),
+    );
     final sessions = context.read<WorkspaceSessionsCubit>();
 
     final commands = <PaletteCommand>[
@@ -232,8 +238,10 @@ class _HomePageState extends State<HomePage> {
             autofocus: true,
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: AppTheme.maxContentWidth,
+                constraints: BoxConstraints(
+                  maxWidth: Platform.isWindows
+                      ? double.infinity
+                      : AppTheme.maxContentWidth,
                 ),
                 child: BlocConsumer<ServerListBloc, ServerListState>(
                   listenWhen: (previous, current) =>
@@ -283,6 +291,30 @@ class _HomePageState extends State<HomePage> {
                       Reachability.checking,
                     );
 
+                    if (Platform.isWindows) {
+                      return WindowsServerTable(
+                        state: state,
+                        servers: servers,
+                        tags: allTags,
+                        tag: activeTag,
+                        changeTag: (tag) => setState(() => _tagFilter = tag),
+                        searchFocus: _searchFocus,
+                        searchBinding: bindingFor(
+                          ShortcutAction.focusSearch,
+                          overrides,
+                        ).display,
+                        search: (value) => setState(() => _query = value),
+                        add: () => _addServer(context),
+                        settings: () => _openSettings(context),
+                        palette: () => _openPalette(context),
+                        reveal: lockedCount == 0 || !hiddenServers.canEnforce
+                            ? null
+                            : revealed
+                            ? hiddenServers.hide
+                            : () => _revealHidden(context),
+                        revealed: revealed,
+                      );
+                    }
                     return RefreshIndicator(
                       onRefresh: () => _refresh(context),
                       child: CustomScrollView(

@@ -31,20 +31,16 @@ class ServerCard extends StatefulWidget {
   State<ServerCard> createState() => _ServerCardState();
 }
 
-class _ServerCardState extends State<ServerCard> {
-  bool _hovering = false;
-  final _menuKey = GlobalKey<ContextMenuAreaState>();
-
-  SshServer get server => widget.server;
-
-  Future<void> _edit() async {
+mixin ServerActions<T extends StatefulWidget> on State<T> {
+  SshServer get server;
+  Future<void> editServer() async {
     final result = await ServerDialog.show(context, server: server);
     if (result != null && mounted) {
       context.read<ServerListBloc>().add(ServerUpdated(result));
     }
   }
 
-  Future<void> _confirmDelete() async {
+  Future<void> confirmDeleteServer() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -78,14 +74,14 @@ class _ServerCardState extends State<ServerCard> {
     }
   }
 
-  void _browseFiles() {
+  void browseFiles() {
     context.read<WorkspaceSessionsCubit>().openFiles(server);
     Navigator.pushNamed(context, WorkspacePage.route);
   }
 
   // A rebuilt server legitimately presents a new host key, which verification
   // would otherwise refuse forever.
-  Future<void> _forgetHostKey() async {
+  Future<void> forgetHostKey() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -118,12 +114,21 @@ class _ServerCardState extends State<ServerCard> {
     }
   }
 
-  void _connect() {
+  void connectServer() {
     // Tapping a server that is already open focuses its terminal tab instead of
     // stacking a second connection to the same host.
     context.read<WorkspaceSessionsCubit>().openTerminal(server);
     Navigator.pushNamed(context, WorkspacePage.route);
   }
+}
+
+class _ServerCardState extends State<ServerCard>
+    with ServerActions<ServerCard> {
+  bool _hovering = false;
+  final _menuKey = GlobalKey<ContextMenuAreaState>();
+
+  @override
+  SshServer get server => widget.server;
 
   String _lastSeen() {
     final t = server.lastConnectedAt;
@@ -152,12 +157,12 @@ class _ServerCardState extends State<ServerCard> {
         ContextMenuAction(
           icon: LucideIcons.terminal,
           label: "Open Terminal",
-          onPressed: _connect,
+          onPressed: connectServer,
         ),
         ContextMenuAction(
           icon: LucideIcons.folderOpen,
           label: "Browse Files",
-          onPressed: _browseFiles,
+          onPressed: browseFiles,
         ),
         ContextMenuAction(
           icon: LucideIcons.activity,
@@ -167,17 +172,17 @@ class _ServerCardState extends State<ServerCard> {
         ContextMenuAction(
           icon: LucideIcons.pencil,
           label: "Edit Settings",
-          onPressed: _edit,
+          onPressed: editServer,
         ),
         ContextMenuAction(
           icon: LucideIcons.rotateCcwKey,
           label: "Forget Host Key",
-          onPressed: _forgetHostKey,
+          onPressed: forgetHostKey,
         ),
         ContextMenuAction(
           icon: LucideIcons.trash2,
           label: "Remove Server",
-          onPressed: _confirmDelete,
+          onPressed: confirmDeleteServer,
           destructive: true,
         ),
       ],
@@ -211,7 +216,7 @@ class _ServerCardState extends State<ServerCard> {
             child: Material(
               color: Colors.transparent,
               child: InkWell(
-                onTap: _connect,
+                onTap: connectServer,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -267,7 +272,7 @@ class _ServerCardState extends State<ServerCard> {
                             tooltip: "Browse files",
                             visualDensity: VisualDensity.compact,
                             icon: const Icon(LucideIcons.folderOpen, size: 20),
-                            onPressed: _browseFiles,
+                            onPressed: browseFiles,
                           ),
                           _buildMenuButton(),
                         ],

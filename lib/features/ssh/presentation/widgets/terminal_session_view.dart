@@ -20,13 +20,16 @@ import 'package:sshub/features/snippets/domain/entities/snippet.dart';
 import 'package:sshub/features/snippets/domain/snippet_placeholders.dart';
 import 'package:sshub/features/snippets/presentation/widgets/snippet_picker_sheet.dart';
 import 'package:sshub/features/snippets/presentation/widgets/snippet_prompt_dialog.dart';
+import 'package:sshub/features/ssh/domain/repositories/ssh_connection_repository.dart';
 import 'package:sshub/features/ssh/presentation/bloc/server_list_bloc.dart';
 import 'package:sshub/features/ssh/presentation/cubit/terminal_cubit.dart';
+import 'package:sshub/features/ssh/presentation/cubit/workspace_layout.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_session.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_sessions_cubit.dart';
 import 'package:sshub/features/ssh/presentation/widgets/server_picker_sheet.dart';
 import 'package:sshub/features/ssh/presentation/widgets/terminal_key_bar.dart';
 import 'package:sshub/features/ssh/presentation/widgets/terminal_search.dart';
+import 'package:sshub/features/ssh/presentation/widgets/workspace_tab_bar.dart';
 import 'package:sshub/features/workflows/domain/entities/workflow.dart';
 import 'package:sshub/features/workflows/presentation/widgets/workflow_picker_sheet.dart';
 import 'package:sshub/features/workflows/presentation/workflow_runner.dart';
@@ -414,9 +417,11 @@ class TerminalSessionViewState extends State<TerminalSessionView> {
   void _closeThisTab() {
     final sessions = context.read<WorkspaceSessionsCubit>();
     final index = sessions.state.sessions.indexWhere(
-      (s) => s is TerminalWorkspaceSession && s.cubit == widget.session,
+      (s) => s is TerminalWorkspaceSession && s.owns(widget.session),
     );
-    if (index != -1) sessions.closeSession(index);
+    if (index != -1) {
+      closeCurrentTab(context, sessions, sessions.state.sessions[index]);
+    }
   }
 
   // Once a session has produced output, the scrollback is the most useful
@@ -698,7 +703,19 @@ class TerminalSessionViewState extends State<TerminalSessionView> {
           if (state is TerminalConnected) {
             _everConnected = true;
             _focusTerminal();
-            context.read<ServerListBloc>().add(ServerConnected(server.id));
+            final list = context.read<ServerListBloc>();
+            list.add(ServerConnected(server.id));
+            if (state.handle case ServerProfileReader reader
+                when Platform.isWindows &&
+                    WorkspaceLayout.instance.enabled(server.id)) {
+              unawaited(
+                reader.readProfile().then<void>((info) {
+                  if (info != null && !list.isClosed) {
+                    list.add(ServerProfileReceived(server, info));
+                  }
+                }, onError: (Object _) {}),
+              );
+            }
           }
         },
         builder: (context, state) {

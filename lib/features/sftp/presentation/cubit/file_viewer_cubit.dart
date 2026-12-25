@@ -15,6 +15,9 @@ class FileViewerCubit extends Cubit<FileViewerState> {
   final SftpSession _session;
   final RemoteFile file;
 
+  // Preserve unsaved inline text if the workspace route is reopened.
+  String? draft;
+
   // The most this viewer loads into memory; a bigger file shows a truncated
   // preview. Set from settings, since the whole file is held in memory.
   final int maxBytes;

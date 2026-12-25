@@ -203,7 +203,7 @@ class SftpCubit extends Cubit<SftpState> {
       _mutate(() => _session!.makeDirectory(RemotePath.join(state.path, name)));
 
   Future<void> rename(RemoteFile file, String newName) => _mutate(
-    () => _session!.rename(file.path, RemotePath.join(state.path, newName)),
+    () => _session!.rename(file.path, RemotePath.join(RemotePath.parentOf(file.path), newName)),
   );
 
   Future<void> changePermissions(RemoteFile file, int permissions) =>
@@ -241,13 +241,14 @@ class SftpCubit extends Cubit<SftpState> {
     if (_denied()) return;
     final session = _session;
     if (session == null) return;
+    final destination = state.path;
     final picked = await FilePicker.pickFile(
       dialogTitle: "Upload to ${state.path}",
     );
     final localPath = picked?.path;
     if (picked == null || localPath == null || isClosed) return;
 
-    final remotePath = RemotePath.join(state.path, picked.name);
+    final remotePath = RemotePath.join(destination, picked.name);
     try {
       if (await session.exists(remotePath)) {
         final replace = await confirmOverwrite?.call(picked.name) ?? false;
@@ -304,18 +305,21 @@ class SftpCubit extends Cubit<SftpState> {
 
   // Uploads a whole local folder into the current directory.
   Future<void> uploadFolder({
+    bool includeAll = false,
     Future<bool> Function(String name)? confirmOverwrite,
   }) async {
     if (_denied()) return;
     final session = _session;
     if (session == null) return;
+    final destination = state.path;
     final localPath = await FilePicker.getDirectoryPath(
       dialogTitle: "Upload folder to ${state.path}",
     );
     if (localPath == null || isClosed) return;
 
+    if (_denied()) return;
     final name = _localName(localPath);
-    final remotePath = RemotePath.join(state.path, name);
+    final remotePath = RemotePath.join(destination, name);
     try {
       if (await session.exists(remotePath)) {
         final replace = await confirmOverwrite?.call(name) ?? false;
@@ -326,6 +330,8 @@ class SftpCubit extends Cubit<SftpState> {
       return;
     }
 
+    // Capture the selected parent before the picker opens. A queued transfer
+    // must never follow subsequent navigation in the directory tree.
     // Size is unknown up front, so the bar shows an indeterminate transfer.
     _enqueue(
       QueuedTransfer(id: _nextJobId++, name: name, isUpload: true),
@@ -336,7 +342,8 @@ class SftpCubit extends Cubit<SftpState> {
         action: () async {
           await session.uploadDirectory(
             localPath,
-            state.path,
+            destination,
+            includeAll: includeAll,
             onProgress: (bytes) => _tick(bytes, 0),
           );
           return "Uploaded to $remotePath";

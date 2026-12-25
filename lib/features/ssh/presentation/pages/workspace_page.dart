@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -14,15 +16,16 @@ import 'package:sshub/features/sftp/presentation/pages/file_viewer_page.dart';
 import 'package:sshub/features/sftp/presentation/widgets/sftp_path_bar.dart';
 import 'package:sshub/features/sftp/presentation/widgets/sftp_session_view.dart';
 import 'package:sshub/features/sftp/presentation/widgets/sftp_toolbar.dart';
-import 'package:sshub/features/snippets/domain/entities/snippet.dart';
 import 'package:sshub/features/snippets/presentation/bloc/snippet_list_bloc.dart';
 import 'package:sshub/features/snippets/presentation/widgets/snippet_picker_sheet.dart';
 import 'package:sshub/features/ssh/presentation/cubit/terminal_cubit.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_session.dart';
 import 'package:sshub/features/ssh/presentation/cubit/workspace_sessions_cubit.dart';
 import 'package:sshub/features/ssh/presentation/widgets/server_picker_sheet.dart';
+import 'package:sshub/features/ssh/presentation/widgets/shell_tabs.dart';
 import 'package:sshub/features/ssh/presentation/widgets/status_dot.dart';
 import 'package:sshub/features/ssh/presentation/widgets/terminal_session_view.dart';
+import 'package:sshub/features/ssh/presentation/widgets/windows_workspace.dart';
 import 'package:sshub/features/ssh/presentation/widgets/workspace_tab_bar.dart';
 import 'package:sshub/features/stats/presentation/widgets/server_stats_bar.dart';
 import 'package:sshub/features/stats/presentation/widgets/server_stats_sheet.dart';
@@ -43,6 +46,7 @@ class WorkspacePage extends StatefulWidget {
 class _WorkspacePageState extends State<WorkspacePage> {
   // One key per terminal session so the app bar can drive its search and
   // snippet actions, which are view concerns rather than session state.
+  final _stackKey = GlobalKey();
   final _keys = <TerminalCubit, GlobalKey<TerminalSessionViewState>>{};
 
   GlobalKey<TerminalSessionViewState> _keyFor(TerminalCubit session) =>
@@ -67,7 +71,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
         ShortcutAction.commandPalette: () => _openPalette(context, active),
         ShortcutAction.newTab: () => ServerPickerSheet.openSession(context),
         ShortcutAction.closeTab: () =>
-            sessions.closeSession(sessions.state.activeIndex),
+            closeCurrentTab(context, sessions, active),
       }, overrides),
       for (var i = 0; i < sessionDigitKeys.length; i++)
         SingleActivator(sessionDigitKeys[i], alt: true): () =>
@@ -243,7 +247,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
       builder: (context, state) {
         _keys.removeWhere(
           (cubit, _) => !state.sessions.any(
-            (s) => s is TerminalWorkspaceSession && s.cubit == cubit,
+            (s) => s is TerminalWorkspaceSession && s.owns(cubit),
           ),
         );
         final active = state.active;
@@ -267,12 +271,25 @@ class _WorkspacePageState extends State<WorkspacePage> {
           (c) => c.state.settings.shortcutOverrides,
         );
 
+        final views = IndexedStack(
+          key: _stackKey,
+          index: state.activeIndex,
+          sizing: StackFit.expand,
+          children: [
+            for (final session in state.sessions)
+              _viewFor(context, session, session == active),
+          ],
+        );
         return PopScope(
           canPop: !closeOnBack,
           onPopInvokedWithResult: (didPop, _) async {
             if (didPop) return;
             final sessions = context.read<WorkspaceSessionsCubit>();
             final count = sessions.state.sessions.length;
+            if (count == 1) {
+              await closeWorkspaceTab(context, sessions, active);
+              return;
+            }
             if (count > 1 && !await _confirmCloseAll(context, count)) return;
             sessions.closeAll();
           },
@@ -281,92 +298,102 @@ class _WorkspacePageState extends State<WorkspacePage> {
             // Yields focus once a terminal connects and asks for it.
             child: Focus(
               autofocus: true,
-              child: Scaffold(
-                appBar: AppBar(
-                  title: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        active.server.label,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontFamily: subtitleMono ? AppTheme.mono : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  actions: [
-                    IconButton(
-                      tooltip: "Command palette",
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(LucideIcons.searchCode),
-                      onPressed: () => _openPalette(context, active),
-                    ),
-                    if (MediaQuery.sizeOf(context).width < 600)
-                      IconButton(
-                        tooltip: "Server info",
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(LucideIcons.activity),
-                        onPressed: () =>
-                            ServerStatsSheet.show(context, active.server),
-                      ),
-                    _actionsFor(context, active),
-                  ],
-                  bottom: PreferredSize(
-                    preferredSize: Size.fromHeight(
-                      WorkspaceTabBar.height +
-                          (activeIsFiles ? SftpPathBar.height : 0),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        WorkspaceTabBar(
+              child: Platform.isWindows && active is TerminalWorkspaceSession
+                  ? Scaffold(
+                      body: WindowsWorkspace(
+                        active: active,
+                        tabs: WorkspaceTabBar(
+                          desktop: true,
                           onNewTab: () =>
                               ServerPickerSheet.openSession(context),
                         ),
-                        if (active is FileWorkspaceSession)
-                          _PathBarFor(cubit: active.cubit),
-                      ],
-                    ),
-                  ),
-                ),
-                // IndexedStack keeps every session mounted, so switching tabs
-                // does not tear down a view or lose its scroll position.
-                body: SafeArea(
-                  child: Column(
-                    children: [
-                      // The live strip only fits a wide screen; on a phone the
-                      // app-bar info button opens the full sheet instead.
-                      if (MediaQuery.sizeOf(context).width >= 600)
-                        ServerStatsBar(
-                          key: ValueKey('stats-${active.server.id}'),
-                          server: active.server,
-                        ),
-                      Expanded(
-                        // IndexedStack keeps every session mounted, so switching
-                        // tabs does not tear down a view or lose its scroll.
-                        child: IndexedStack(
-                          index: state.activeIndex,
-                          sizing: StackFit.expand,
+                        actions: _actionsFor(context, active),
+                        body: views,
+                        palette: () => _openPalette(context, active),
+                        toggleSplit: () => context
+                            .read<WorkspaceSessionsCubit>()
+                            .toggleSplit(active),
+                      ),
+                    )
+                  : Scaffold(
+                      appBar: AppBar(
+                        title: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final session in state.sessions)
-                              _viewFor(context, session, session == active),
+                            Text(
+                              active.server.label,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontFamily: subtitleMono ? AppTheme.mono : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                        actions: [
+                          IconButton(
+                            tooltip: "Command palette",
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(LucideIcons.searchCode),
+                            onPressed: () => _openPalette(context, active),
+                          ),
+                          if (MediaQuery.sizeOf(context).width < 600)
+                            IconButton(
+                              tooltip: "Server info",
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(LucideIcons.activity),
+                              onPressed: () =>
+                                  ServerStatsSheet.show(context, active.server),
+                            ),
+                          _actionsFor(context, active),
+                        ],
+                        bottom: PreferredSize(
+                          preferredSize: Size.fromHeight(
+                            WorkspaceTabBar.height +
+                                (activeIsFiles ? SftpPathBar.height : 0),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              WorkspaceTabBar(
+                                onNewTab: () =>
+                                    ServerPickerSheet.openSession(context),
+                              ),
+                              if (active is FileWorkspaceSession)
+                                _PathBarFor(cubit: active.cubit),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // IndexedStack keeps every session mounted, so switching tabs
+                      // does not tear down a view or lose its scroll position.
+                      body: SafeArea(
+                        child: Column(
+                          children: [
+                            // The live strip only fits a wide screen; on a phone the
+                            // app-bar info button opens the full sheet instead.
+                            if (MediaQuery.sizeOf(context).width >= 600)
+                              ServerStatsBar(
+                                key: ValueKey('stats-${active.server.id}'),
+                                server: active.server,
+                              ),
+                            Expanded(
+                              // IndexedStack keeps every session mounted, so switching
+                              // tabs does not tear down a view or lose its scroll.
+                              child: views,
+                            ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
             ),
           ),
         );
@@ -380,11 +407,62 @@ class _WorkspacePageState extends State<WorkspacePage> {
     bool isActive,
   ) {
     return switch (session) {
-      TerminalWorkspaceSession(:final cubit) => TerminalSessionView(
-        key: _keyFor(cubit),
-        session: cubit,
-        isActive: isActive,
-        onCommandPalette: () => _openPalette(context, session),
+      TerminalWorkspaceSession() => Column(
+        key: ObjectKey(session),
+        children: [
+          if (session.editor case final editor?) ...[
+            Expanded(
+              child: BlocProvider.value(
+                key: ObjectKey(editor),
+                value: editor,
+                child: FileViewerView(
+                  source: session.files,
+                  inline: true,
+                  onClose: () => changeInlineEditor(context, session, null),
+                ),
+              ),
+            ),
+            const Divider(height: 2),
+          ],
+          Expanded(
+            key: const ValueKey('shells'),
+            child: Column(
+              children: [
+                if (Platform.isWindows) ShellTabs(owner: session),
+                Expanded(
+                  child: IndexedStack(
+                    index: session.selectedShell,
+                    sizing: StackFit.expand,
+                    children: [
+                      for (final tab in session.shells)
+                        Column(
+                          key: ObjectKey(tab),
+                          children: [
+                            for (final terminal in [
+                              tab.terminal,
+                              ?tab.split,
+                            ]) ...[
+                              if (terminal != tab.terminal)
+                                const Divider(height: 2),
+                              Expanded(
+                                child: TerminalSessionView(
+                                  key: _keyFor(terminal),
+                                  session: terminal,
+                                  isActive: isActive && session.current == tab,
+                                  onCommandPalette: () =>
+                                      _openPalette(context, session),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
       FileWorkspaceSession(:final cubit) => SftpSessionView(
         key: ValueKey(cubit),
@@ -433,10 +511,11 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     onPressed: () => key.currentState?.showWorkflows(),
                   ),
                 ],
-                Container(
-                  margin: const EdgeInsets.only(left: 4, right: 8),
-                  child: StatusDot(terminalState),
-                ),
+                if (!Platform.isWindows)
+                  Container(
+                    margin: const EdgeInsets.only(left: 4, right: 8),
+                    child: StatusDot(terminalState),
+                  ),
               ],
             );
           },

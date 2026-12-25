@@ -84,7 +84,10 @@ class TerminalCubit extends Cubit<TerminalState> {
     }
   }
 
+  DateTime? connectedAt;
+
   void _attach(SshSessionHandle handle) {
+    connectedAt = DateTime.now();
     _outputSub = handle.output.listen((data) {
       terminal.write(data);
       for (final observe in List.of(_outputObservers)) {
